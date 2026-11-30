@@ -1,0 +1,71 @@
+# TST / AC preparation
+
+TST is the existing `KUMO_TST` environment. It uses the same maintained backend
+and frontend as DEV. This preparation adds isolated database infrastructure;
+it does not switch the running TST application or its scheduled workflows.
+
+## Dependency checks, 30 November 2026
+
+| Dependency | TST result | Preparation action |
+| --- | --- | --- |
+| App service | Running on `build-228-1-59e984ae6ba1` | Preserve during preparation |
+| Workflow catalog | 22 workflows, 52 jobs; all 22 compile with SQL/DBT enabled | Import TST configuration during staged migration |
+| Environment helper | Matches DEV after namespace normalization | Retain |
+| Command resolver | Supports DBT full refresh, which live DEV lacks | Retain; copying DEV would remove this capability |
+| PostgreSQL service | Missing | Create private `KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_SERVICE` |
+| PostgreSQL credential | Missing | Provision `KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS` outside Git |
+| Engine schema | Missing | Initialize the maintained PostgreSQL schema and migrations through version 8 |
+| Shared pool and repository | Already available to the service owner | Reuse existing resources |
+| Weekday schedules | LOAD RAW DAILY at 06:00 UTC; MAINTENANCE - CLEANUP at 14:00 UTC | Leave enabled until a controlled scheduler handover |
+| Minute maintenance task | Suspended | Keep suspended |
+
+PostgreSQL uses database `kumo_engine_tst` and a separate persistent 10 GiB block
+volume. It shares no database, password, data volume, workflow history or engine
+state with DEV. The endpoint is private TCP, not public ingress. The service
+uses the already published and tested PostgreSQL image, pinned by digest.
+Never drop or replace this service during later app releases.
+
+Render the first-time service definition with the shared renderer:
+
+```bash
+python snowflake/spcs/render_postgres_service.py --env TST \
+  --image /kumo_shared/monitor_app/monitor_repository/kumo-monitor-postgres:<published-tag> \
+  --digest sha256:<verified-digest> --output /tmp/create-tst-postgres.sql
+python snowflake/spcs/prepare_postgres_schema.py --env TST \
+  --output /tmp/initialize-tst-engine.sql
+```
+
+The credential is generated and bound through Snowflake's PASSWORD secret; no
+password belongs in SQL files, the service environment, Git or receipts. The
+schema initializer runs inside the private SPCS network using the database
+service credentials. It checks the database name and refuses an existing engine
+schema. It installs the current backend's SQL migrations in one transaction,
+without importing configuration, executions or schedule intent from DEV.
+
+## Work required before application cutover
+
+1. Remove DEV-only feature gates in the shared backend and frontend. Bind native
+   task addresses, the command resolver and task-history queries to TST, and add
+   tests proving that TST cannot dispatch, inspect or clean up DEV tasks.
+2. Make catalog import environment-aware. Import the existing TST master once;
+   retain IDs, flags, commands and dependencies. The configuration compile check
+   found no unsupported workflows. Do not copy DEV test workflows or execution
+   state. Import the 15 saved schedules paused for staging while retaining which
+   two source schedules are currently enabled.
+3. Define how existing Snowflake execution history remains accessible after the
+   PostgreSQL Monitor becomes primary. The new History view currently reads
+   PostgreSQL, so an image-only change would hide earlier TST runs from that view.
+4. Preserve TST's failure-email behavior. PostgreSQL completion events currently
+   do not invoke the existing Snowflake notification rules. Notifications need a
+   tested integration before treating this as a feature-equivalent cutover.
+5. Validate a disabled-execution app instance against the prepared database, then
+   perform controlled SQL/DBT tests. Publish app changes through Git and the normal
+   automatic image workflow; use the same image for DEV and TST.
+6. At handover, stop new admissions from the old scheduler, finish active runs,
+   disable only the two replaced Snowflake schedule tasks, enable their matching
+   PostgreSQL schedules once, and preserve their UTC cron expressions. Activate
+   execution only after confirming one scheduler owns each schedule.
+
+Do not run `deploy_tst_orchestration.py --apply` for this rollout: it is the older
+Snowflake queue-engine cutover and resumes minute maintenance. The new backend
+engine needs neither minute maintenance nor a permanent Snowflake dispatcher.

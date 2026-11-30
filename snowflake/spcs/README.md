@@ -218,6 +218,15 @@ the update script to apply a new specification. Neither script targets the
 existing `KUMO_ADMIN.KUMO_MONITOR.KUMO_MONITOR_SERVICE` instance. The update
 script does not move a service between compute pools.
 
+## TST PostgreSQL preparation
+
+See [TST_PREPARATION.md](TST_PREPARATION.md) for the checked dependencies,
+isolated PostgreSQL service and remaining application-cutover requirements.
+The shared PostgreSQL renderer accepts `--env TST`; the default remains DEV.
+[create_tst_postgres_service.sql](create_tst_postgres_service.sql) provisions only
+the private database service and its persistent block volume. The existing TST
+app and weekday schedules continue running during this preparation.
+
 ## TST worksheet scripts
 
 [`create_tst_service.sql`](create_tst_service.sql) creates
