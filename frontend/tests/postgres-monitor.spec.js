@@ -901,7 +901,9 @@ test('pending retry retains FAILED execution and scheduled idle work retains its
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
   await expect(display.locator('.om-execution-status')).toHaveText(/FAILED/)
   await expect(display.locator('.om-planning-cell')).toBeEmpty()
-  await expect(display).toContainText('15:01:00')
+  await display.getByRole('button', { name: 'Configured triggers for WF1', exact: true }).hover()
+  await expect(page.getByRole('tooltip')).toContainText('Next run')
+  await expect(page.getByRole('tooltip')).toContainText('15:01:00')
   pgOnly(state)
 })
 
