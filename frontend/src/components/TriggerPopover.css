@@ -1,0 +1,23 @@
+.om-trigger-summary { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: transparent; color: #a9bfdc; font: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.om-trigger-summary > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-trigger-summary > svg { width: 14px; height: 14px; }
+.om-trigger-summary .om-trigger-info { flex-shrink: 0; color: #798da8; }
+.om-trigger-summary:hover, .om-trigger-summary:focus-visible { color: #d2e7ff; }
+.om-trigger-summary:focus-visible { outline: 2px solid #8fc2ff; outline-offset: 3px; }
+.om-trigger-popup { position: fixed; z-index: 100010; overflow: auto; border: 1px solid #43546e; border-radius: 8px; background: #1b2330; color: #dbe4f0; box-shadow: 0 12px 32px #0008; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.om-trigger-popup-header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #243247; border-bottom: 1px solid #35455b; }
+.om-trigger-popup-header > svg { color: #91bff3; }
+.om-trigger-popup-header div { min-width: 0; }
+.om-trigger-popup-header span { display: block; color: #96acc8; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.om-trigger-popup-header strong { display: block; font-size: 13px; }
+.om-trigger-popup-body { padding: 12px 14px; }
+.om-trigger-section + .om-trigger-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid #354154; }
+.om-trigger-section h4 { margin: 0 0 8px; color: #96acc8; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.om-trigger-section p { margin: 0; }
+.om-trigger-popup small { display: block; color: #a4b2c7; font-size: 11px; line-height: 1.5; margin-top: 3px; }
+.om-trigger-parent + .om-trigger-parent { margin-top: 10px; }
+.om-trigger-parent-title, .om-trigger-schedule-title { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.om-trigger-tag { flex-shrink: 0; padding: 1px 6px; border-radius: 4px; background: #35425a; color: #b9c9df; font-size: 10px; }
+.om-trigger-tag.active { background: #183e35; color: #7addb2; }
+.om-trigger-tag.paused { background: #443a26; color: #e2c58b; }
+.om-trigger-popup .om-cron { display: block; padding: 7px 9px; margin-top: 8px; border: 1px solid #34445d; border-radius: 4px; background: #141e2c; color: #bad7ff; font: 12px ui-monospace, monospace; }

@@ -1,0 +1,40 @@
+.modal-backdrop .execution-plan-dialog { width: min(1280px, calc(100vw - 44px)); padding: 20px; }
+.execution-plan-dialog h2 { font-size: 16px; margin: 0 0 12px; }
+.execution-plan-dialog small { display: block; font-size: 11px; line-height: 1.5; color: #a6b6cd; }
+.dm-dialog-header, .dm-dialog-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dm-dialog-header h2 { margin: 0; }
+.dm-dialog-body { min-width: 0; }
+.dm-live { display: flex; align-items: center; gap: 7px; color: #b4c2d5; font-size: 12px; }
+.dm-plan-id { overflow-wrap: anywhere; font-size: 12px; color: #a6b6cd; }
+.dm-tabs { display: flex; gap: 8px; border-bottom: 1px solid #353d4c; margin-bottom: 16px; }
+.dm-tabs button { padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #a6b6cd; cursor: pointer; font: inherit; font-size: 13px; }
+.dm-tabs button[aria-selected="true"] { border-bottom-color: #6cacf1; color: #dae4f2; }
+.dm-plan-header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.dm-plan-header h2 .status-badge { margin-left: 6px; }
+.dm-plan-header p, .dm-help { font-size: 12px; color: #a6b6cd; margin: 5px 0; line-height: 1.5; }
+.dm-live-label { font-size: 11px; color: #98c6f2; text-align: right; }
+.dm-notice { background: #233244; border-left: 3px solid #72a4d9; padding: 9px 12px; font-size: 12px; line-height: 1.5; }
+.dm-decisions { margin-top: 16px; }
+.dm-decision-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dm-overflow { max-width: 100%; overflow-x: auto; }
+.dm-decision-table, .dm-check-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+.dm-decision-table th, .dm-decision-table td, .dm-check-table th, .dm-check-table td { text-align: left; vertical-align: top; border-bottom: 1px solid #353c49; padding: 10px 8px; }
+.dm-decision-table > tbody > tr > td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dm-decision-table > tbody > tr > td:last-child { width: 55%; min-width: 230px; }
+.dm-decision-details > summary { cursor: pointer; line-height: 1.6; color: #d6e0ee; }
+.dm-decision-details > small { margin-top: 10px; overflow-wrap: anywhere; }
+.dm-recorded-facts { margin-top: 12px; }
+.dm-recorded-facts summary { cursor: pointer; color: #a7c7ec; }
+.dm-recorded-facts pre { max-height: 350px; overflow: auto; padding: 12px; background: #121c29; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dm-check-table { min-width: 760px; }
+.dm-check-table caption { text-align: left; font-weight: 600; padding: 12px 0 4px; }
+.dm-related-checks { padding-left: 18px; font-size: 11px; line-height: 1.7; }
+.dm-pagination { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.dm-pagination .button { font-size: 11px; padding: 6px 10px; }
+.dm-empty { padding: 22px 12px; color: #a7b5c9; font-size: 13px; line-height: 1.6; }
+.execution-plan-dialog .run-plan-tree { max-height: 520px; }
+@media (max-width: 650px) {
+  .dm-dialog-header, .dm-plan-header { flex-wrap: wrap; }
+  .dm-dialog-actions { flex-wrap: wrap; }
+  .dm-decision-toolbar { align-items: start; flex-direction: column; }
+}

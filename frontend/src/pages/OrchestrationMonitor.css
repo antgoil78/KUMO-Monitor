@@ -153,15 +153,13 @@
 .om-request-heading .om-progress { min-width: 85px; flex: 1; max-width: 135px; }
 .om-request .om-request-meta { color: #8c96a8; }
 .om-request-number { color: #9abce5; font-variant-numeric: tabular-nums; }
+.om-plan-link { display: inline; border: 0; padding: 0; margin-right: 6px; background: none; color: #9abce5; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .om-request .om-plan-overlap { color: #c9b78f; }
 .om-last-run-line { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
 .om-last-run-line .status-badge { font-size: 11px; }
 .om-durations > span { display: block; font-size: 11px; }
 .om-durations > small { color: #a7c8f5; }
-.om-configured-parent { font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
-.om-configured-parent + .om-configured-parent { margin-top: 6px; }
 .om-manual-trigger { color: #a9b8d2; font-size: 11px; }
-.om-next-schedule { margin-top: 6px; }
-.om-next-schedule:first-child { margin-top: 0; }
-.om-next-schedule small > span { display: inline; }
-.om-next-schedule small > span > small { display: inline; margin-left: 5px; }
+
+.om-job-heading { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.om-job-heading > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 17px; }

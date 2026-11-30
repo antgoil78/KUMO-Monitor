@@ -405,8 +405,26 @@ identities, rules and states without SQL commands or raw database exception
 text, and does not query Snowflake. It starts when this migration and code are
 installed; it does not reconstruct earlier decisions. Rows remain available
 after execution records are removed; no automatic history pruning is configured.
-There is no new Monitor view or API for this history yet. Inspect recent rows
-directly in PostgreSQL, optionally filtering by `cascade_id` or `schedule_id`:
+Click a **Plan ID** in Monitor to open its saved execution plan in a closable
+modal. In Execution History, the Plan ID opens the same modal on **Decision
+history**; tabs switch between the complete plan and its decisions. Closing the
+modal preserves the underlying filters and expanded rows. There is no separate
+Decision Monitor page. The tree uses frozen configuration and plan-specific live
+states; expanding decisions shows recorded parent outcomes, freshness timestamps
+and cross-plan overlap checks. Completed plans remain accessible from Execution
+History after their Monitor entries disappear. Decisions are paginated, and a
+workflow filter also keeps plan-wide events visible. Active plans refresh while
+the modal is open and the page is visible; completed plan details stop polling.
+All reads use PostgreSQL and submit no jobs.
+No new database migration is needed. The configuration-source picker is hidden;
+existing source routing and configuration revisions are retained.
+
+The read-only endpoints are `GET /api/orchestration/task-engine/plans`,
+`GET /api/orchestration/task-engine/plans/<id>`, and
+`GET /api/orchestration/task-engine/plans/<id>/decisions`.
+
+You can also inspect rows directly in PostgreSQL, optionally filtering by
+`cascade_id` or `schedule_id`:
 
 ```sql
 SELECT id, decided_at, component, decision, cascade_id, node_key, run_id, facts

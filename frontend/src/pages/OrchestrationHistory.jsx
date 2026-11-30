@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import ConfigurationSource, { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import ActionIcon from '../components/ActionIcon.jsx'
+import ExecutionPlanDialog from '../components/ExecutionPlanDialog.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
 import LoadingState from '../components/LoadingState.jsx'
 import PageHeader from '../components/PageHeader.jsx'
@@ -41,6 +42,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
   const [reload, setReload] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [copied, setCopied] = useState('')
+  const [planSelection, setPlanSelection] = useState(null)
   const force = useRef(false)
   const { data: live } = useOrchestrationMonitor(!!source, source)
   const query = useMemo(() => ({ ...filters, cursor: cursors[page] || '' }), [filters, cursors, page])
@@ -125,7 +127,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
       <thead><tr>{['Workflow / Job', 'Status', 'Mode / Trigger', 'Requested', 'Started', 'Duration', 'Requested by', 'Details'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
       {runs.map(run => <Fragment key={run.runId}>
         <tbody className="om-parent"><tr>
-          <th scope="row"><div className="om-name"><HierarchyToggle expanded={expanded.has(run.runId)} onClick={() => toggle(run.runId)} aria-controls={`history-${run.runId}`} aria-label={`${expanded.has(run.runId) ? 'Hide' : 'Show'} jobs for run ${run.runId}`} /><div className="oh-name"><strong title={`${run.workflowName}\n${run.runId}`}>{run.workflowName}</strong><small title={run.message || run.runId} className={run.message ? 'oh-error' : ''}>{run.message || `${run.jobs.length} jobs · ${run.workflowGroup || 'Ungrouped'} · ${run.runId.slice(0, 8)}`}</small></div></div></th>
+          <th scope="row"><div className="om-name"><HierarchyToggle expanded={expanded.has(run.runId)} onClick={() => toggle(run.runId)} aria-controls={`history-${run.runId}`} aria-label={`${expanded.has(run.runId) ? 'Hide' : 'Show'} jobs for run ${run.runId}`} /><div className="oh-name"><strong title={`${run.workflowName}\n${run.runId}`}>{run.workflowName}</strong><small title={run.message || run.runId} className={run.message ? 'oh-error' : ''}>{run.message || `${run.jobs.length} jobs · ${run.workflowGroup || 'Ungrouped'} · ${run.runId.slice(0, 8)}`}</small>{source === 'POSTGRES' && run.cascadeId && <button type="button" className="om-plan-link" title={`View plan ${run.cascadeId} and its decision history`} onClick={() => setPlanSelection(run.cascadeId)}>Plan {run.cascadeId.slice(0, 8)}</button>}</div></div></th>
           <td><RowStatus status={run.status} /></td><td>{run.mode?.replaceAll('_', ' ') || '—'}<small>{run.triggerSource || '—'}</small></td>
           <td className="om-time">{formatDateTimeSeconds(run.requestedAt)}</td><td className="om-time">{formatDateTimeSeconds(run.start)}</td><td className="om-time">{elapsedDuration(run.start, run.end, run.status, now)}</td><td className="oh-requester" title={run.requestedBy}>{run.requestedBy || '—'}</td><td>{shortcuts(run)}</td>
         </tr></tbody>
@@ -141,5 +143,6 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
     </table></div>}
     <div className="oh-pagination"><span>Page {page + 1} · Europe/Stockholm</span><div><button className="button" type="button" disabled={loading || page === 0} onClick={() => setPage(value => value - 1)}>← Newer</button><button className="button" type="button" disabled={loading || !result?.nextCursor} onClick={() => { setCursors(previous => [...previous.slice(0, page + 1), result.nextCursor]); setPage(value => value + 1) }}>Older →</button></div></div>
     <p className="om-footnote">Names and job order come from each execution’s saved configuration. Visible live statuses use shared SSE updates. Refresh to load new runs. Log and DAG Run always open the selected run; SQL jobs have no model DAG.</p>
+    {planSelection && <ExecutionPlanDialog key={planSelection} planId={planSelection} initialTab="history" onClose={() => setPlanSelection(null)} />}
   </section>
 }

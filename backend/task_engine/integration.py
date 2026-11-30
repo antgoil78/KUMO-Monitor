@@ -125,6 +125,24 @@ def flow():
     return jsonify(encode(Monitor(store()).flow()))
 
 
+@blueprint.route(PREFIX+'/plans')
+def decision_plans():
+    from .decision_monitor import DecisionMonitor
+    return jsonify(encode(DecisionMonitor(store()).plans(request.args)))
+
+
+@blueprint.route(PREFIX+'/plans/<plan_id>')
+def decision_plan(plan_id):
+    from .decision_monitor import DecisionMonitor
+    return jsonify(encode(DecisionMonitor(store()).plan(plan_id)))
+
+
+@blueprint.route(PREFIX+'/plans/<plan_id>/decisions')
+def plan_decisions(plan_id):
+    from .decision_monitor import DecisionMonitor
+    return jsonify(encode(DecisionMonitor(store()).decisions(plan_id,request.args)))
+
+
 @blueprint.route(PREFIX+'/ready')
 def ready():
     from .runtime import readiness

@@ -901,7 +901,9 @@ test('pending retry retains FAILED execution and scheduled idle work retains its
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
   await expect(display.locator('.om-execution-status')).toHaveText(/FAILED/)
   await expect(display.locator('.om-planning-cell')).toBeEmpty()
-  await expect(display).toContainText('15:01:00')
+  await display.getByRole('button', { name: 'Configured triggers for WF1', exact: true }).hover()
+  await expect(page.getByRole('tooltip')).toContainText('Next run')
+  await expect(page.getByRole('tooltip')).toContainText('15:01:00')
   pgOnly(state)
 })
 
@@ -1000,7 +1002,8 @@ test('five columns show separate plan requests and clear completed plans without
   await expect(child.locator('.om-planning-cell')).toBeEmpty()
   await expect(display.locator('.om-last-run')).toContainText('14:58:00')
   await expect(display.locator('.om-last-run')).toContainText('SUCCESS')
-  await expect(display.locator('.om-triggers')).toContainText('Next run')
+  await display.getByRole('button', { name: 'Configured triggers for WF1', exact: true }).hover()
+  await expect(page.getByRole('tooltip')).toContainText('Next run')
   await page.getByLabel('Filter workflow activity', { exact: true }).selectOption('NO PLAN')
   await expect(display).toBeVisible()
   expect(state.writes).toEqual([])
@@ -1038,13 +1041,15 @@ test('Trigger shows current parent and paused schedule configuration while Manua
   workflow.jobs[0].lastResult = { ...workflow.jobs[0].run, triggerSource: 'MANUAL' }
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
   const display = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Execution history for WF1', exact: true }) })
-  const trigger = display.locator('.om-triggers')
+  const trigger = page.getByRole('tooltip')
+  await display.getByRole('button', { name: 'Configured triggers for WF1', exact: true }).hover()
   await expect(display.locator('.om-planning-cell')).toBeEmpty()
   await expect(trigger).toContainText('Parent Configured parent')
   await expect(trigger).toContainText('On success')
   await expect(trigger).toContainText('Newer result required')
   await expect(trigger).toContainText('0 7 * * 1-5')
-  await expect(trigger).toContainText('Europe/Stockholm · Paused')
+  await expect(trigger).toContainText('Europe/Stockholm')
+  await expect(trigger.locator('.om-trigger-tag')).toHaveText('Paused')
   await expect(trigger).not.toContainText('Next run')
   await expect(trigger).not.toContainText('Manual')
   await expect(display.locator('.om-last-run .om-manual-trigger')).toHaveText('Manual')
@@ -1053,6 +1058,9 @@ test('Trigger shows current parent and paused schedule configuration while Manua
   await expect(child.locator('.om-last-run .om-manual-trigger')).toHaveText('Manual')
   await expect(child.locator('.om-triggers')).toContainText('With workflow')
   await expect(child.locator('.om-triggers')).not.toContainText('Manual')
+  await child.getByRole('button', { name: 'Configured triggers for WF1 / WF1 job', exact: true }).hover()
+  await expect(trigger).toContainText('Job order')
+  await expect(trigger).toContainText('success / warning / error')
   // A new manual request must not relabel the previous scheduled result.
   workflow.lastResult.triggerSource = 'SCHEDULED'
   workflow.jobs[0].lastResult.triggerSource = 'PARENT'
@@ -1063,6 +1071,7 @@ test('Trigger shows current parent and paused schedule configuration while Manua
   await expect(display.locator('.om-last-run')).toContainText('SUCCESS')
   await expect(display.locator('.om-last-run')).not.toContainText('Manual')
   await expect(child.locator('.om-last-run')).not.toContainText('Manual')
+  await display.getByRole('button', { name: 'Configured triggers for WF1', exact: true }).hover()
   await expect(trigger).toContainText('Configured parent')
   await expect(trigger).not.toContainText('Old snapshot parent')
   expect(state.writes).toEqual([])
@@ -1110,6 +1119,100 @@ test('consecutive plans keep one workflow status and parent status per plan', as
   await expect(current.locator('.om-request-meta')).toContainText('Plan 22222222')
   await expect(current.locator('.om-plan-overlap')).toHaveCount(0)
   await expect(current.locator('.om-request-heading')).toContainText('PLANNED')
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+test('Monitor plan link opens a closable saved plan and preserves the monitor', async ({ page }) => {
+  const state = await setup(page)
+  const id = '44444444-4444-4444-8444-444444444444'
+  state.data.rows[0].requests = [{ runId: 'occurrence', requestId: 'accepted', cascadeId: id, planStatus: 'RUNNING', status: 'RUNNING', jobs: [] }]
+  const plan = { id, name: 'Frozen WF1', rootKey: 'saved', status: 'RUNNING', active: true, configurationRevision: 1, omitted: [],
+    requestedAt: stamp, requestedBy: 'Tester', trigger: 'MANUAL', workflowCount: 1,
+    nodes: [{ key: 'saved', name: 'Frozen WF1', mode: 'SEQUENTIAL', parents: [], jobs: [], issues: [], status: 'RUNNING' }] }
+  await page.route('**/api/orchestration/task-engine/plans**', route => {
+    const url = new URL(route.request().url()), path = url.pathname
+    return route.fulfill({ json: path.endsWith('/decisions') ? { ok: true, decisions: [], nextCursor: null }
+      : path.endsWith(id) ? { ok: true, plan } : { ok: true, plans: [plan], nextCursor: null } })
+  })
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await expect(page.getByLabel('Configuration source', { exact: true })).toBeHidden()
+  await page.getByRole('button', { name: 'Plan 44444444', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Execution plan details' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('tab', { name: 'Execution plan', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(dialog.locator('.dm-plan-header')).toContainText('Frozen WF1')
+  await expect(page).toHaveURL(/page=orchestrationMonitor$/)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Plan 44444444', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Decision Monitor', exact: true })).toHaveCount(0)
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+
+test('job enabled and disabled symbols sit directly before the job name', async ({ page }) => {
+  const state = await setup(page)
+  state.data.rows[0].jobs.push({ ...state.data.rows[0].jobs[0], JOB_ID: 'disabled-job', JOB_NAME: 'Disabled SQL', JOB_IS_ENABLED: false })
+  await page.getByRole('button', { name: /Refresh/ }).first().click()
+  await page.getByRole('button', { name: 'Show jobs for WF1', exact: true }).click()
+  for (const [name, status] of [['WF1 job', 'enabled'], ['Disabled SQL', 'disabled']]) {
+    const heading = page.locator('.om-job-heading').filter({ has: page.getByText(name, { exact: true }) })
+    const indicator = heading.getByRole('img', { name: `Job ${status}`, exact: true })
+    await expect(indicator).toBeVisible()
+    const textBox = await heading.locator('strong').boundingBox(), dotBox = await indicator.boundingBox()
+    expect(textBox.x - (dotBox.x + dotBox.width)).toBeGreaterThanOrEqual(5)
+    expect(textBox.x - (dotBox.x + dotBox.width)).toBeLessThan(12)
+  }
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+
+test('Trigger popup keeps rows compact, supports keyboard and touch, and fits the viewport', async ({ page }) => {
+  const state = await setup(page)
+  const workflow = state.data.rows[0]
+  workflow.configuredParents = Array.from({ length: 12 }, (_, i) => ({ id: `parent-${i}`, name: `Configured parent ${i + 1}`, success: true, warning: false, error: false, enabled: i !== 1 }))
+  workflow.SCHEDULE = '0 7 * * 1-5'; workflow.SCHEDULE_TIMEZONE = 'Europe/Stockholm'
+  await page.getByRole('button', { name: /Refresh/ }).first().click()
+  const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Execution history for WF1', exact: true }) })
+  const button = row.getByRole('button', { name: 'Configured triggers for WF1', exact: true })
+  await expect(button).toHaveText('12 parents · Schedule (paused)ⓘ')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  const before = await row.boundingBox(), requests = state.requests.length
+  await button.hover()
+  const popup = page.getByRole('tooltip')
+  await expect(popup).toContainText('Parent Configured parent 12')
+  await expect(popup).toContainText('Disabled · skipped')
+  const after = await row.boundingBox()
+  expect(after.height).toBe(before.height)
+  const box = await popup.boundingBox(), viewport = page.viewportSize()
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+  expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  await popup.hover()
+  await page.clock.runFor(200)
+  await expect(popup).toBeVisible()
+  await popup.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await expect(popup.locator('.om-cron')).toBeInViewport()
+  await expect(popup).toBeVisible()
+  expect(state.requests.length).toBe(requests)
+  await page.keyboard.press('Escape')
+  await expect(popup).toHaveCount(0)
+  await button.hover()
+  await expect(popup).toBeVisible()
+  await page.getByRole('heading', { name: 'Workflow Monitor', exact: true }).hover()
+  await page.clock.runFor(200)
+  await expect(popup).toHaveCount(0)
+  await button.focus()
+  await expect(popup).toBeVisible()
+  await expect(button).toHaveAttribute('aria-describedby', /.+/)
+  await page.keyboard.press('Tab')
+  await expect(popup).toHaveCount(0)
+  await button.click()
+  await expect(popup).toBeVisible()
+  await page.getByRole('heading', { name: 'Workflow Monitor', exact: true }).click()
+  await expect(popup).toHaveCount(0)
   expect(state.writes).toEqual([])
   pgOnly(state)
 })
