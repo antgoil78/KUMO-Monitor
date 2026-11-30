@@ -1,0 +1,91 @@
+{
+  "environment": "TST/AC",
+  "status": "INFRASTRUCTURE_PREPARED",
+  "service": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_SERVICE",
+  "database": "kumo_engine_tst",
+  "secret": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor-postgres:pg17-1-1-7034518aaa10",
+  "digest": "sha256:a7e48749dface727faa018c8a65b2df26f8693c7e9f4c881abc6a6df5d4adc8a",
+  "dns": "kumo-monitor-postgres-service.my3v.svc.spcs.internal",
+  "sourceCommit": "8963ccda97458ffa5543cd8bc186db6b6c3f42f9",
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/23",
+  "createdAt": "2026-11-30T13:42:02.577459+00:00",
+  "verifiedAt": "2026-11-30T13:45:29.429256+00:00",
+  "serviceCreateQueryId": "01c8c216-030c-1562-0004-a4f208c300ca",
+  "secretCreateQueryId": "01c8c216-030c-1562-0004-a4f208c300c6",
+  "schemaInitializationQueryId": "01c8c218-030c-15c4-0004-a4f208c2fcb2",
+  "schema": {
+    "runs": 0,
+    "catalogs": 0,
+    "database": "kumo_engine_tst",
+    "schedules": 0,
+    "schemaVersion": 8
+  },
+  "containers": [
+    {
+      "database_name": "KUMO_TST",
+      "schema_name": "MONITOR_APP",
+      "service_name": "KUMO_MONITOR_POSTGRES_SERVICE",
+      "service_status": "RUNNING",
+      "instance_id": "0",
+      "instance_status": "READY",
+      "container_name": "postgres",
+      "status": "READY",
+      "message": "Running",
+      "image_name": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor-postgres:pg17-1-1-7034518aaa10",
+      "image_digest": "sha256:a7e48749dface727faa018c8a65b2df26f8693c7e9f4c881abc6a6df5d4adc8a",
+      "restart_count": 0,
+      "start_time": "2026-11-30T13:42:24Z",
+      "last_exit_code": null,
+      "last_restart_time": null
+    }
+  ],
+  "privateEndpoint": true,
+  "persistentBlockVolumeGiB": 10,
+  "computePoolChanged": false,
+  "appPromoted": false,
+  "appSpecPreserved": true,
+  "appImageBefore": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-228-1-59e984ae6ba1",
+  "sourceCatalog": {
+    "workflows": 22,
+    "jobs": 52,
+    "executableWorkflows": 22,
+    "savedSchedules": 15
+  },
+  "preservedTaskSchedules": {
+    "TASK_ORCH_MAINTENANCE": {
+      "state": "suspended",
+      "schedule": "1 MINUTE"
+    },
+    "TASK_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_SCHEDULER": {
+      "state": "started",
+      "schedule": "USING CRON 0 14 * * 1-5 UTC"
+    },
+    "TASK_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_SCHEDULER": {
+      "state": "started",
+      "schedule": "USING CRON 0 6 * * 1-5 UTC"
+    }
+  },
+  "resolverPreserved": true,
+  "resolverSupportsFullRefresh": true,
+  "configurationImported": false,
+  "temporaryBootstrapJobsRemoved": true,
+  "bootstrapCpuRequest": 0.05,
+  "validation": {
+    "ci": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46431041673",
+    "focusedUnitTests": 13,
+    "backendTests": 606,
+    "expectedFailures": 2,
+    "frontendUnitTests": 50,
+    "browserTests": 95,
+    "businessRunsSubmitted": 0
+  },
+  "remainingCutoverWork": [
+    "Environment-aware shared backend/frontend and native-task isolation",
+    "Import TST configuration and stage saved schedules",
+    "Preserve historical execution access",
+    "Integrate PostgreSQL workflow completion with TST failure notifications",
+    "Controlled SQL/DBT verification and single-scheduler handover"
+  ],
+  "postgresExecutionEnabled": false
+}

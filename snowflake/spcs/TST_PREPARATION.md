@@ -4,7 +4,15 @@ TST is the existing `KUMO_TST` environment. It uses the same maintained backend
 and frontend as DEV. This preparation adds isolated database infrastructure;
 it does not switch the running TST application or its scheduled workflows.
 
-## Dependency checks, 30 November 2026
+## Prepared infrastructure
+
+The PostgreSQL service is RUNNING / READY and the maintained engine schema is
+initialized through version 8. The database contains zero catalogs, runs or
+schedules. The TST app specification and existing task states remain unchanged.
+Both temporary initialization jobs have been removed. See the
+[preparation receipt](../../review/tst-postgres-preparation-20261130.json).
+
+## Preflight checks before preparation, 30 November 2026
 
 | Dependency | TST result | Preparation action |
 | --- | --- | --- |
@@ -39,7 +47,9 @@ The credential is generated and bound through Snowflake's PASSWORD secret; no
 password belongs in SQL files, the service environment, Git or receipts. The
 schema initializer runs inside the private SPCS network using the database
 service credentials. It checks the database name and refuses an existing engine
-schema. It installs the current backend's SQL migrations in one transaction,
+schema. Its temporary job reserves 0.05 vCPU to fit alongside the four services
+on the existing shared node; the compute pool is not resized. It installs the
+current backend's SQL migrations in one transaction,
 without importing configuration, executions or schedule intent from DEV.
 
 ## Work required before application cutover

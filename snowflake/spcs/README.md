@@ -225,7 +225,10 @@ isolated PostgreSQL service and remaining application-cutover requirements.
 The shared PostgreSQL renderer accepts `--env TST`; the default remains DEV.
 [create_tst_postgres_service.sql](create_tst_postgres_service.sql) provisions only
 the private database service and its persistent block volume. The existing TST
-app and weekday schedules continue running during this preparation.
+app and weekday schedules continue running during this preparation. The database
+service and schema version 8 are prepared; verification is recorded in the
+[TST preparation receipt](../../review/tst-postgres-preparation-20261130.json).
+The application has not been switched to the PostgreSQL engine.
 
 ## TST worksheet scripts
 
