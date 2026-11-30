@@ -3,14 +3,14 @@ spec:
     - name: postgres
       image: ${POSTGRES_IMAGE}
       env:
-        POSTGRES_DB: kumo_engine_dev
+        POSTGRES_DB: ${POSTGRES_DATABASE}
         PGDATA: /var/lib/postgresql/data/pgdata
         POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
       secrets:
-        - snowflakeSecret: KUMO_DEV.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS
+        - snowflakeSecret: ${POSTGRES_SECRET}
           secretKeyRef: username
           envVarName: POSTGRES_USER
-        - snowflakeSecret: KUMO_DEV.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS
+        - snowflakeSecret: ${POSTGRES_SECRET}
           secretKeyRef: password
           envVarName: POSTGRES_PASSWORD
       volumeMounts:
