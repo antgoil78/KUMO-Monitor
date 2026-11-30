@@ -145,10 +145,10 @@ test('PostgreSQL failure keeps the selected store and never falls back to Snowfl
   expectPostgresOnly(state)
 })
 
-test('source selection explicitly separates existing Snowflake configuration and persists across reload', async ({ page }) => {
+test('hidden source selector retains stored routing across reload', async ({ page }) => {
   const state = await setup(page, 'orchestrationDependencies')
-  await page.getByLabel('Configuration source', { exact: true }).selectOption('SNOWFLAKE')
-  await expect(page.locator('.od-notice')).toContainText('Snowflake existing catalog')
+  await expect(page.getByLabel('Configuration source', { exact: true })).toBeHidden()
+  await page.evaluate(() => window.sessionStorage.setItem('kumoConfigurationSource', 'SNOWFLAKE'))
   await page.reload()
   await expect(page.getByLabel('Configuration source', { exact: true })).toHaveValue('SNOWFLAKE')
   await expect(page.locator('.od-notice')).toContainText('Snowflake existing catalog')

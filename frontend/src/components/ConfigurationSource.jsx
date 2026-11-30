@@ -27,7 +27,7 @@ export default function ConfigurationSource({ selection, disabled, revision, rev
   </div>
   if (!selection.enabled) return null
   return <div className="orchestration-context">
-    <label>Configuration source <select aria-label="Configuration source" value={selection.source || 'POSTGRES'} disabled={disabled || selection.primary} onChange={event => selection.change(event.target.value)}>
+    <label hidden style={{ display: 'none' }}>Configuration source <select aria-label="Configuration source" value={selection.source || 'POSTGRES'} disabled={disabled || selection.primary} onChange={event => selection.change(event.target.value)}>
       <option value="POSTGRES">PostgreSQL · DEV workflows</option>
       <option value="SNOWFLAKE">Snowflake · existing workflows</option>
     </select></label>

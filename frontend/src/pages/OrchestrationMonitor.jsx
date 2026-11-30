@@ -7,8 +7,10 @@ import PageHeader from '../components/PageHeader.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { formatDateTimeSeconds, lastRunDay } from '../utils/time.js'
 import EditorDialog from '../components/EditorDialog.jsx'
+import ExecutionPlanDialog from '../components/ExecutionPlanDialog.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
 import ActionIcon from '../components/ActionIcon.jsx'
+import TriggerPopover from '../components/TriggerPopover.jsx'
 import OrchestrationTimeline from '../components/OrchestrationTimeline.jsx'
 import TaskEngineTrial from '../components/TaskEngineTrial.jsx'
 import useOrchestrationMonitor, { activeWorkflowStatuses, applySubmission } from '../utils/useOrchestrationMonitor.js'
@@ -230,16 +232,36 @@ function EnabledIndicator({ enabled, kind }) {
 }
 
 function ConfiguredTriggers({ workflow, job }) {
-  if (job) return job.runOnly ? <span className="om-muted">See execution history</span> : <span>{workflow.JOB_EXECUTION_MODE === 'PARALLEL' ? 'With workflow · Parallel job' : job.PARENT_JOB_ID ? `After ${workflow.jobs.find(parent => parent.JOB_ID === job.PARENT_JOB_ID)?.JOB_NAME || 'previous job'}` : 'With workflow'}<small>{dependencyLabel(job)}</small></span>
+  if (job) {
+    if (job.runOnly) return <span className="om-muted">See execution history</span>
+    const summary = workflow.JOB_EXECUTION_MODE === 'PARALLEL' ? 'With workflow · Parallel job'
+      : job.PARENT_JOB_ID ? `After ${workflow.jobs.find(parent => parent.JOB_ID === job.PARENT_JOB_ID)?.JOB_NAME || 'previous job'}` : 'With workflow'
+    return <TriggerPopover name={`${workflow.WORKFLOW_NAME} / ${job.JOB_NAME}`} summary={summary}>
+      <section className="om-trigger-section"><h4>Job order</h4><p>{summary}</p><small>{dependencyLabel(job)}</small></section>
+    </TriggerPopover>
+  }
   const parents = workflow.configuredParents || []
-  return <>
-    {parents.map(parent => <div className="om-configured-parent" key={parent.id}><span>Parent {parent.name}{parent.enabled === false && ' (disabled)'}</span><small>{parent.allow === false ? 'Blocked by ALLOW' : `On ${['success', 'warning', 'error'].filter(status => parent[status] !== false).join(' / ') || 'no allowed parent result'}`}{parent.parentMustBeNewer && ' · Newer result required'}{parent.sql && ' · SQL condition'}</small></div>)}
-    {workflow.SCHEDULE && <div className="om-next-schedule"><span className="om-cron">{workflow.SCHEDULE}</span><small>{workflow.SCHEDULE_TIMEZONE || 'UTC'}{!workflow.IS_SCHEDULE_ENABLED ? ' · Paused' : !workflow.IS_ENABLED ? ' · Workflow disabled' : ''}</small>{workflow.IS_SCHEDULE_ENABLED && workflow.IS_ENABLED && <small>Next run <NextRun workflow={workflow} /></small>}</div>}
-    {!parents.length && !workflow.SCHEDULE && <span className="om-muted">Not scheduled</span>}
-  </>
+  if (!parents.length && !workflow.SCHEDULE) return <span className="om-muted">Not scheduled</span>
+  const summary = [parents.length === 1 ? `Parent ${parents[0].name}` : parents.length ? `${parents.length} parents` : '',
+    workflow.SCHEDULE && `Schedule${!workflow.IS_SCHEDULE_ENABLED ? ' (paused)' : !workflow.IS_ENABLED ? ' (disabled)' : ''}`].filter(Boolean).join(' · ')
+  const scheduleState = !workflow.IS_SCHEDULE_ENABLED ? 'Paused' : !workflow.IS_ENABLED ? 'Workflow disabled' : 'Active'
+  return <TriggerPopover name={workflow.WORKFLOW_NAME} summary={summary} icon={parents.length ? 'dag' : 'calendar'}>
+    {!!parents.length && <section className="om-trigger-section"><h4>Parent triggers</h4>
+      {parents.map(parent => <div className="om-trigger-parent" key={parent.id}>
+        <div className="om-trigger-parent-title"><strong>Parent {parent.name}</strong>{parent.enabled === false && <span className="om-trigger-tag">Disabled · skipped</span>}</div>
+        <small>{parent.allow === false ? 'Blocked by ALLOW' : `On ${['success', 'warning', 'error'].filter(status => parent[status] !== false).join(' / ') || 'no allowed parent result'}`}</small>
+        {parent.parentMustBeNewer && <small>Newer result required</small>}{parent.sql && <small>SQL condition configured</small>}
+      </div>)}
+    </section>}
+    {workflow.SCHEDULE && <section className="om-trigger-section">
+      <div className="om-trigger-schedule-title"><h4>Schedule</h4><span className={`om-trigger-tag ${scheduleState === 'Active' ? 'active' : 'paused'}`}>{scheduleState}</span></div>
+      <code className="om-cron">{workflow.SCHEDULE}</code><small>{workflow.SCHEDULE_TIMEZONE || 'UTC'}</small>
+      {workflow.IS_SCHEDULE_ENABLED && workflow.IS_ENABLED && <small>Next run <NextRun workflow={workflow} /></small>}
+    </section>}
+  </TriggerPopover>
 }
 
-function CompactExecutionCells({ workflow, job, now }) {
+function CompactExecutionCells({ workflow, job, now, onPlan }) {
   const requests = planRequests(workflow, job)
   const result = (job || workflow).lastResult || { status: 'NO RESULT' }
   const start = asDate(result.start), day = lastRunDay(result.start, now)
@@ -263,7 +285,7 @@ function CompactExecutionCells({ workflow, job, now }) {
             <span className="om-planning-status">{(status === 'STARTED' || preparing) && <span className="om-spinner" role="img" aria-label={preparing ? 'Preparing execution' : 'Execution in progress'} />}<StatusBadge status={status} /></span>
             {!job && progress.total > 0 && <div className={`om-progress${progress.failed ? ' has-failure' : ''}`}><span>{progress.finished} / {progress.total} finished</span><div className="om-track" role="progressbar" aria-label={`Workflow progress for ${workflow.WORKFLOW_NAME}, request ${index + 1}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}><i style={{ width: `${progress.percent}%` }} /></div></div>}
           </div>
-          <small className="om-request-meta">{request.cascadeId ? <span className="om-request-number" title={`Plan ${request.cascadeId}`}>Plan {request.cascadeId.slice(0, 8)} · </span> : requests.length > 1 && <span className="om-request-number">#{index + 1} · </span>}{request.requestedAt ? <span title={formatDateTimeSeconds(request.requestedAt)}>Requested {timeFormatter.format(asDate(request.requestedAt))}</span> : 'Accepted request'}{request.requestedBy && ` · ${request.requestedBy}`}</small>
+          <small className="om-request-meta">{request.cascadeId ? <button type="button" className="om-plan-link" title={`View plan ${request.cascadeId} and its decisions`} onClick={() => onPlan?.(request.cascadeId)}>Plan {request.cascadeId.slice(0, 8)}</button> : requests.length > 1 && <span className="om-request-number">#{index + 1} · </span>}{request.requestedAt ? <span title={formatDateTimeSeconds(request.requestedAt)}>Requested {timeFormatter.format(asDate(request.requestedAt))}</span> : 'Accepted request'}{request.requestedBy && ` · ${request.requestedBy}`}</small>
           {parents.length > 0 && <small className="om-dependency-list">{['PLANNED', 'BLOCKED', 'QUEUED'].includes(status) ? 'Waiting for ' : 'Parents: '}<DependencyWaits items={parents} /></small>}
           {[...overlaps].map(([plan, names]) => <small className="om-plan-overlap" key={plan} title={`Waiting for plan ${plan}`}>Waiting for {plan === 'another plan' ? plan : `plan ${plan.slice(0, 8)}`} · {[...names].join(', ')}</small>)}
           {job && status === 'STARTED' && <JobProgress job={{ ...job, run: request, progress: null }} />}
@@ -284,7 +306,7 @@ function CompactExecutionCells({ workflow, job, now }) {
   </>
 }
 
-function WorkflowRows({ workflow, onCancel, onRecover, onRetry, expanded, onToggle, onHistory, onRun, onDag, onLog, onState, onSchedule, onEditSchedule, busy, now }) {
+function WorkflowRows({ workflow, onPlan, onCancel, onRecover, onRetry, expanded, onToggle, onHistory, onRun, onDag, onLog, onState, onSchedule, onEditSchedule, busy, now }) {
   const compact = workflow.source === 'POSTGRES'
   const { total, succeeded, failed, skipped, cancelled = 0, completed = succeeded + failed + skipped + cancelled } = workflow.progress
   const execution = executionOf(workflow)
@@ -311,7 +333,7 @@ function WorkflowRows({ workflow, onCancel, onRecover, onRetry, expanded, onTogg
           {compact && <div className="om-recovery-actions">{workflow.run.recovery?.canRecover && <button type="button" className="button" disabled={busy} aria-label={`Recover workflow ${workflow.WORKFLOW_NAME}`} onClick={onRecover}>Recover</button>}{workflow.run.retry && <button type="button" className="button" disabled={busy || !workflow.canRun} title={workflow.canRun ? 'Retry this failed workflow and resume its blocked descendants. Completed workflows are retained.' : workflow.runUnavailable} aria-label={`Retry failed workflow ${workflow.WORKFLOW_NAME}`} onClick={onRetry}>Retry</button>}</div>}
 
         </th>
-        {compact ? <CompactExecutionCells workflow={workflow} now={now} /> : <>
+        {compact ? <CompactExecutionCells workflow={workflow} now={now} onPlan={onPlan} /> : <>
         <td><span className="om-kind">Workflow</span><small>{assignedCount} assigned {assignedCount === 1 ? 'job' : 'jobs'}{parallel ? ' · Parallel' : ''}</small>{workflow.run.recovery?.canRecover && <button type="button" className="button" disabled={busy} aria-label={`Recover workflow ${workflow.WORKFLOW_NAME}`} onClick={onRecover}>Recover</button>}{workflow.run.retry && <button type="button" className="button" disabled={busy || !workflow.canRun} title={workflow.canRun ? 'Retry this failed workflow and resume its blocked descendants. Completed workflows are retained.' : workflow.runUnavailable} aria-label={`Retry failed workflow ${workflow.WORKFLOW_NAME}`} onClick={onRetry}>Retry</button>}</td>
         <RunCells run={execution} result={workflow.source === 'POSTGRES' ? resultOf(workflow) : undefined} now={now} legacyWaiting={!workflow.planning} stateCell={<PlanningState workflow={workflow} />} />
         <td>{total ? <div className={`om-progress ${failed ? 'has-failure' : ''}`}><span title={progressLabel}>{completed} / {total} finished</span><div className="om-track" role="progressbar" aria-label={`Workflow progress for ${workflow.WORKFLOW_NAME}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></div></div> : <span className="om-muted">No executions yet</span>}</td>
@@ -324,8 +346,8 @@ function WorkflowRows({ workflow, onCancel, onRecover, onRetry, expanded, onTogg
     </tbody>
     <tbody id={bodyId} className="om-children" hidden={!expanded}>
       {workflow.jobs.map(job => <tr key={job.JOB_ID} className={!workflow.IS_ENABLED || job.JOB_IS_ENABLED === false ? 'om-row-disabled' : undefined}>
-        <th scope="row"><div className="om-job-name"><span className="om-sequence" title="Configured job order">{String(job.JOB_SEQUENCE || '—').padStart(2, '0')}</span><div className="om-name-text"><strong title={job.JOB_NAME}>{job.JOB_NAME}</strong><small className={job.run.status === 'FAILED' ? 'om-name-detail om-error' : 'om-name-detail'} title={jobDetail(job)}>{compact ? `${job.JOB_TYPE || 'Job'} · ${job.JOB_LAYER || 'GENERAL'}` : jobDetail(job, compactDependencies)}</small></div>{compact && <EnabledIndicator enabled={job.JOB_IS_ENABLED !== false} kind="Job" />}<RunActions name={`${job.JOB_NAME} in ${workflow.WORKFLOW_NAME}`} displayName={job.JOB_NAME} disabled={workflow.source === 'POSTGRES' || runDisabled || job.runOnly || job.JOB_IS_ENABLED === false} reason={workflow.source === 'POSTGRES' ? 'Individual job execution is not available; start the complete dependency group.' : job.runOnly ? 'Job is no longer assigned.' : job.JOB_IS_ENABLED === false ? 'Job is disabled.' : runReason} onRun={() => onRun(job.JOB_ID)} onRunFrom={() => onRun(job.JOB_ID, 'FROM_JOB')} onHistory={() => onHistory(job)} onDag={job.JOB_TYPE === 'DBT' ? () => onDag(job) : undefined} canDag={workflow.source !== 'POSTGRES' && Boolean(job.lastRun?.runId)} onLog={() => onLog(job)} canLog={Boolean(job.run.executionId || job.lastRun?.executionId)} onState={job.runOnly ? null : () => onState(job)} enabled={job.JOB_IS_ENABLED} busy={busy} /></div></th>
-        {compact ? <CompactExecutionCells workflow={workflow} job={job} now={now} /> : <>
+        <th scope="row"><div className="om-job-name"><span className="om-sequence" title="Configured job order">{String(job.JOB_SEQUENCE || '—').padStart(2, '0')}</span><div className="om-name-text"><div className="om-job-heading">{compact && <EnabledIndicator enabled={job.JOB_IS_ENABLED !== false} kind="Job" />}<strong title={job.JOB_NAME}>{job.JOB_NAME}</strong></div><small className={job.run.status === 'FAILED' ? 'om-name-detail om-error' : 'om-name-detail'} title={jobDetail(job)}>{compact ? `${job.JOB_TYPE || 'Job'} · ${job.JOB_LAYER || 'GENERAL'}` : jobDetail(job, compactDependencies)}</small></div><RunActions name={`${job.JOB_NAME} in ${workflow.WORKFLOW_NAME}`} displayName={job.JOB_NAME} disabled={workflow.source === 'POSTGRES' || runDisabled || job.runOnly || job.JOB_IS_ENABLED === false} reason={workflow.source === 'POSTGRES' ? 'Individual job execution is not available; start the complete dependency group.' : job.runOnly ? 'Job is no longer assigned.' : job.JOB_IS_ENABLED === false ? 'Job is disabled.' : runReason} onRun={() => onRun(job.JOB_ID)} onRunFrom={() => onRun(job.JOB_ID, 'FROM_JOB')} onHistory={() => onHistory(job)} onDag={job.JOB_TYPE === 'DBT' ? () => onDag(job) : undefined} canDag={workflow.source !== 'POSTGRES' && Boolean(job.lastRun?.runId)} onLog={() => onLog(job)} canLog={Boolean(job.run.executionId || job.lastRun?.executionId)} onState={job.runOnly ? null : () => onState(job)} enabled={job.JOB_IS_ENABLED} busy={busy} /></div></th>
+        {compact ? <CompactExecutionCells workflow={workflow} job={job} now={now} onPlan={onPlan} /> : <>
         <td><span className="om-kind">{job.JOB_TYPE || '—'}</span><small>{job.JOB_LAYER || 'GENERAL'}</small></td>
         <RunCells run={job.run} lastRun={job.lastRun} result={workflow.source === 'POSTGRES' ? job.lastResult || { status: 'NO RESULT' } : undefined} stateCell={workflow.source === 'POSTGRES' ? <JobState workflow={workflow} job={job} /> : null} now={now} />
         <td><JobProgress job={job} /></td>
@@ -352,6 +374,7 @@ export default function OrchestrationMonitor({ onNavigate, monitorState = null }
   const [view, setView] = useState(() => monitorState?.view || (new URLSearchParams(window.location.search).get('view') === 'timeline' ? 'timeline' : 'table'))
   const [timelineRefresh, setTimelineRefresh] = useState(0)
   const [runSelection, setRunSelection] = useState(null)
+  const [planSelection, setPlanSelection] = useState(null)
   const [scheduleSelection, setScheduleSelection] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -514,13 +537,14 @@ export default function OrchestrationMonitor({ onNavigate, monitorState = null }
           <caption className="visually-hidden">Live workflows with expandable jobs. Times are in Europe/Stockholm. {postgres ? 'Status shows requests from active execution plans. Last run shows the latest completed execution and its result.' : 'Each workflow and its jobs share the displayed execution.'}</caption>
           <colgroup>{postgres ? <><col className="om-name-col" /><col className="om-state-col" /><col className="om-last-col" /><col className="om-duration-col" /><col className="om-trigger-col" /></> : <><col className="om-name-col" /><col /><col /><col className="om-state-col" /><col /><col /><col /><col className="om-trigger-col" /><col className="om-next-col" /></>}</colgroup>
           <thead><tr>{(postgres ? ['Workflow', 'Status', 'Last run', 'Duration', 'Trigger'] : ['Workflow / Job', 'Type / Layer', 'Status', 'State', 'Last Run', 'Duration', 'Job progress', 'Schedule', 'Next Run']).map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-          {visible.map(workflow => <WorkflowRows key={workflow.WORKFLOW_ID} workflow={workflow} expanded={expanded.has(workflow.WORKFLOW_ID)} onToggle={() => toggle(workflow.WORKFLOW_ID)} onHistory={job => workflow.isUnassigned ? onNavigate('orchestrationJob') : onNavigate('orchestrationHistory', { workflowId: workflow.WORKFLOW_ID, workflowName: workflow.WORKFLOW_NAME, jobId: job?.JOB_ID || '', jobName: job?.JOB_NAME || '' })} onRun={(jobId, mode) => setRunSelection({ workflow, jobId, mode })} now={now} busy={saving || !data.runsEnabled} onRecover={() => recoverRun(workflow)} onRetry={() => retryWorkflow(workflow)} onState={job => changeState(workflow, job)} onSchedule={postgres && !workflow.scheduleAvailable && !workflow.IS_SCHEDULE_ENABLED ? undefined : () => toggleSchedule(workflow)} onEditSchedule={postgres && !workflow.scheduleAvailable && !workflow.scheduler?.id ? undefined : () => { setSaveError(''); setScheduleSelection(workflow) }} onCancel={postgres && workflow.canCancel && !workflow.cancelRequested ? async () => { try { await api.cancelTaskPrototypeCascade(workflow.cascadeId); refresh() } catch (failure) { setSaveError(failure.message) } } : undefined} onDag={job => openDetail(workflow, job, 'dag')} onLog={job => openDetail(workflow, job, 'log')} />)}
+          {visible.map(workflow => <WorkflowRows key={workflow.WORKFLOW_ID} workflow={workflow} onPlan={setPlanSelection} expanded={expanded.has(workflow.WORKFLOW_ID)} onToggle={() => toggle(workflow.WORKFLOW_ID)} onHistory={job => workflow.isUnassigned ? onNavigate('orchestrationJob') : onNavigate('orchestrationHistory', { workflowId: workflow.WORKFLOW_ID, workflowName: workflow.WORKFLOW_NAME, jobId: job?.JOB_ID || '', jobName: job?.JOB_NAME || '' })} onRun={(jobId, mode) => setRunSelection({ workflow, jobId, mode })} now={now} busy={saving || !data.runsEnabled} onRecover={() => recoverRun(workflow)} onRetry={() => retryWorkflow(workflow)} onState={job => changeState(workflow, job)} onSchedule={postgres && !workflow.scheduleAvailable && !workflow.IS_SCHEDULE_ENABLED ? undefined : () => toggleSchedule(workflow)} onEditSchedule={postgres && !workflow.scheduleAvailable && !workflow.scheduler?.id ? undefined : () => { setSaveError(''); setScheduleSelection(workflow) }} onCancel={postgres && workflow.canCancel && !workflow.cancelRequested ? async () => { try { await api.cancelTaskPrototypeCascade(workflow.cascadeId); refresh() } catch (failure) { setSaveError(failure.message) } } : undefined} onDag={job => openDetail(workflow, job, 'dag')} onLog={job => openDetail(workflow, job, 'log')} />)}
           {!visible.length && <tbody><tr><td colSpan={postgres ? 5 : 9} className="om-empty-jobs">{rows.length ? 'No workflows match your filters.' : 'No workflows configured. Add workflows and jobs on the Workflow page.'}</td></tr></tbody>}
         </table>
       </div>}
       <p className="om-footnote">{view === 'timeline' ? 'Timeline shows executions overlapping the selected window, with jobs grouped under their workflows. Filters use the Monitor’s workflow results, state and configuration. Execution details use saved snapshots. Live follows the clock and refreshes history every 15 seconds. Range controls the loaded period; Zoom controls how much time fits on screen. Scroll horizontally to browse the full period. Overlapping runs use separate lanes.' : postgres ? 'Status shows each execution request while its plan is active. Planned means waiting for dependencies; Queued means waiting to execute; Started means executing. Completed entries disappear when the whole plan completes. No active plan means an empty Status cell. Last run retains the latest completed execution’s start time and result. Duration separates Last and Current. Trigger shows configured parent rules and schedules, including paused schedules. Manual labels in Last run refer to that completed execution. Log follows the latest actual execution.' : 'Status, Last Run, Duration, job progress and Log describe the latest actual execution. NO RUN means no execution has started. State describes planned work: WAITING counts execution requests, BLOCKED means the dependency plan stopped, and SCHEDULED indicates an enabled schedule. Direct parent details appear in State; hover for the full reason. Latest DAG Run opens the job’s latest started execution. Log opens the displayed execution. Click a workflow name for execution history.'}</p>
     </>}
     {runSelection && <RunWorkflowDialog workflow={rows.find(row => row.WORKFLOW_ID === runSelection.workflow.WORKFLOW_ID) || runSelection.workflow} jobId={runSelection.jobId} jobs={runSelection.workflow.jobs.filter(job => !job.runOnly)} onClose={() => setRunSelection(null)} initialMode={runSelection.mode} onAccepted={receipt => { acceptSubmission(receipt); setExpanded(current => new Set([...current, runSelection.workflow.WORKFLOW_ID])); setRunSelection(null); refresh() }} />}
+    {planSelection && <ExecutionPlanDialog key={planSelection} planId={planSelection} onClose={() => setPlanSelection(null)} />}
     {scheduleSelection && <ScheduleDialog workflow={scheduleSelection} busy={saving} error={saveError} onClose={() => setScheduleSelection(null)} onSave={payload => saveSchedule(scheduleSelection, payload)} />}
   </section>
 }

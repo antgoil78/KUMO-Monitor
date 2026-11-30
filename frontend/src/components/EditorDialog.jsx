@@ -9,7 +9,8 @@ export default function EditorDialog({ title, onClose, busy = false, children })
   useEffect(() => {
     const previous = document.activeElement
     const element = ref.current
-    const focusable = () => [...element.querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(item => !item.disabled)
+    const focusable = () => [...element.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]')]
+      .filter(item => !item.disabled && item.tabIndex >= 0 && item.checkVisibility({ visibilityProperty: true }))
     ;(element.querySelector('input, select, textarea') || focusable()[0])?.focus()
     function handle(event) {
       if (event.key === 'Escape' && !busyRef.current) closeRef.current()

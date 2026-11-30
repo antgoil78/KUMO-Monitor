@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
+import StatusBadge from './StatusBadge.jsx'
 import './WorkflowRunPlan.css'
 
 function parentCondition(parent) {
@@ -19,7 +20,7 @@ function conditionSummary(parents) {
   return parents.map(parent => `${name(parent)}: ${parentCondition(parent)}`).join('; ')
 }
 
-export default function WorkflowRunPlan({ plan }) {
+export default function WorkflowRunPlan({ plan, actual = false }) {
   const byKey = new Map(plan.nodes.map(node => [node.key, node]))
   const children = new Map(plan.nodes.map(node => [node.key, []]))
   const levels = new Map()
@@ -46,14 +47,15 @@ export default function WorkflowRunPlan({ plan }) {
     const descendants = children.get(key) || []
     return <li key={key}>
       <details className={`run-plan-node${key === plan.rootKey ? ' run-plan-entry' : ''}`}>
-        <summary className="run-plan-heading"><strong>{node.name}</strong>{node.parents.length > 0 && <span className="run-plan-condition"> — {conditionSummary(node.parents)}</span>}</summary>
+        <summary className="run-plan-heading"><strong>{node.name}</strong>{actual && <span className="run-plan-actual-status"><StatusBadge status={node.status} /></span>}{node.parents.length > 0 && <span className="run-plan-condition"> — {conditionSummary(node.parents)}</span>}</summary>
         <div className="run-plan-details">
+          {actual && node.message && <p>{node.message}</p>}
           {node.parents.length > 0 && <ul className="run-plan-parents" aria-label={`Parents of ${node.name}`}>{node.parents.map(parent => <li key={parent.key}>
             <strong>{parent.name}</strong>{!parent.inPlan && <span className="run-plan-external">Existing result · not rerun</span>}
             <small>{parentCondition(parent)}{parent.parentMustBeNewer && ' · parent must finish after this workflow’s previous start'}</small>
           </li>)}</ul>}
           <details className="run-plan-jobs"><summary>{node.jobs.length} {node.jobs.length === 1 ? 'job' : 'jobs'} · {node.mode === 'PARALLEL' ? 'Parallel' : 'Sequential'}</summary>
-            <ol>{node.jobs.map(job => <li key={job.key}><strong>{job.name}</strong><span>{job.type} · {job.layer}</span></li>)}</ol>
+            <ol>{node.jobs.map(job => <li key={job.key}><strong>{job.name}</strong>{actual && <StatusBadge status={job.status} />}<span>{job.type} · {job.layer}</span></li>)}</ol>
           </details>
         </div>
       </details>
@@ -66,7 +68,7 @@ export default function WorkflowRunPlan({ plan }) {
     <p className="form-help">Each workflow runs once. All listed parents must permit execution. Expand a workflow for details.</p>
     <ul className="run-plan-tree">{roots.sort((a, b) => a === plan.rootKey ? -1 : b === plan.rootKey ? 1 : compare(a, b)).map(branch)}</ul>
     {plan.omitted.length > 0 && <p className="run-plan-omitted">Disabled workflows omitted: {plan.omitted.map(node => node.name).join(', ')}. Their enabled ancestors still apply.</p>}
-    <p className="form-help">Ancestors of the starting workflow are not rerun. Starting rechecks the configuration and active runs.</p>
+    <p className="form-help">{actual ? 'This is the saved plan accepted for this execution. Workflow and job states follow this plan only.' : 'Ancestors of the starting workflow are not rerun. Starting rechecks the configuration and active runs.'}</p>
   </section>
 }
 

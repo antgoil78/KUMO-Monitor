@@ -13,6 +13,7 @@
 .run-plan-heading:focus-visible { outline: 2px solid #78a6de; outline-offset: -2px; }
 .run-plan-entry > summary > strong { color: #a8c6eb; }
 .run-plan-condition { color: #b0bed0; font-size: 12px; }
+.run-plan-actual-status { display: inline-flex; margin-left: 10px; vertical-align: middle; }
 .run-plan-details { padding: 3px 12px 10px 19px; }
 .run-plan-parents { list-style: none; padding: 0; margin: 4px 0 10px; font-size: 12px; }
 .run-plan-parents > li + li { margin-top: 7px; }

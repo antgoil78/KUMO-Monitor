@@ -67,11 +67,12 @@ class Monitor:
             dependencies=[dict(r,DEPENDENCY_ID=r['WORKFLOW_DEPENDENCY_ID']) for r in effective['records']
                 if r.get('PARENT_WORKFLOW_ID') in enabled and r['CHILD_WORKFLOW_ID'] in enabled])
 
-    def records(self,conn,filters=None,latest=False,started=False,node_id=None,workflow_id=None,planning=False,active_plans=False):
+    def records(self,conn,filters=None,latest=False,started=False,node_id=None,workflow_id=None,planning=False,active_plans=False,cascade_id=None):
         clauses=[];params=[];filters=filters or {}
         scheduled_sql="""EXISTS(SELECT 1 FROM kumo_task_engine.schedule_occurrences o JOIN kumo_task_engine.schedules s ON s.id=o.schedule_id
                 WHERE o.cascade_id=c.id AND s.plan->>'workflowId'=c.snapshot->'workflowIds'->>n.node_key)"""
         if node_id:clauses.append('n.id=%s');params.append(uuid.UUID(str(node_id)))
+        if cascade_id:clauses.append('c.id=%s');params.append(uuid.UUID(str(cascade_id)))
         if workflow_id or filters.get('workflowId'):
             clauses.append("COALESCE(c.snapshot->'workflowIds'->>n.node_key,g.source->'workflows'->>n.node_key,n.node_key)=%s")
             params.append(workflow_id or filters['workflowId'])
@@ -117,7 +118,7 @@ class Monitor:
             sort="started_at DESC,id DESC" if started else "(cascade_state IN ('QUEUED','RUNNING','UNKNOWN')) DESC,COALESCE(actual_state IN ('QUEUED','RUNNING','UNKNOWN'),false) DESC,requested_at DESC,id DESC"
             if planning:sort="(cascade_state IN ('QUEUED','RUNNING','UNKNOWN') AND (COALESCE(actual_state IN ('QUEUED','RUNNING','UNKNOWN'),false) OR state='WAITING')) DESC,(state='WAITING') DESC,requested_at DESC,id DESC"
             sql='SELECT * FROM (SELECT v.*,row_number() OVER(PARTITION BY workflow_id ORDER BY '+sort+') AS rank FROM ('+sql+') v) ranked WHERE rank=1'
-        elif active_plans:sql+=' ORDER BY c.created_at,c.id,n.id'
+        elif active_plans or cascade_id:sql+=' ORDER BY c.created_at,c.id,n.id'
         else:sql+=' ORDER BY c.created_at DESC,n.id DESC LIMIT '+str(int(filters.get('limit',100))+1)
         rows=conn.execute(sql,params).fetchall()
         ids=[r['run_id'] for r in rows if r['run_id']]
