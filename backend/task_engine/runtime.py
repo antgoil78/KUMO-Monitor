@@ -16,25 +16,30 @@ log = logging.getLogger(__name__)
 def readiness(store):
     """Read PostgreSQL only; probes must never open a Snowflake connection."""
     with store.connect() as conn:
+        store.validate_environment(conn)
         version = conn.execute('SELECT MAX(version) AS n FROM kumo_task_engine.schema_version').fetchone()['n']
         master = conn.execute("SELECT id FROM kumo_task_engine.dependency_graphs WHERE key='dev-workflow-catalog'").fetchone()
         workers = {}
         for name, table in [('worker', 'dependency_workers'), ('scheduler', 'scheduler_workers')]:
             row = conn.execute(f'SELECT EXTRACT(EPOCH FROM clock_timestamp()-last_seen) AS age FROM kumo_task_engine.{table} ORDER BY last_seen DESC LIMIT 1').fetchone()
             workers[name] = bool(row and row['age'] <= 30)
-    checks = dict(database=True, schema=bool(version and version >= 8), configuration=bool(master), **workers)
+    checks = dict(database=True, schema=bool(version and version >= 9), configuration=bool(master), **workers)
     return dict(ok=all(checks.values()), source='POSTGRES', checks=checks)
 
 
 def child_commands():
     python = sys.executable
-    return {
+    commands = {
         'web': [python, '-m', 'gunicorn', '--bind', '0.0.0.0:5000', '--workers', '1',
                 '--worker-class', 'gthread', '--threads', '64', '--timeout', '120',
                 '--graceful-timeout', '20', os.getenv('KUMO_WSGI_APP', 'backend.app:app')],
         'worker': [python, '-m', 'flask', 'task-engine', 'work'],
         'scheduler': [python, '-m', 'flask', 'task-engine', 'schedule'],
     }
+    from .notifications import enabled
+    if enabled():
+        commands['notifications'] = [python, '-m', 'flask', 'task-engine', 'notify']
+    return commands
 
 
 def worker_heartbeat(store, owner):

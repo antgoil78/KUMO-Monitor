@@ -79,8 +79,13 @@ class Store:
     def connect(self):
         import psycopg
         from psycopg.rows import dict_row
-        return psycopg.connect(self.settings.dsn,row_factory=dict_row,connect_timeout=5,
+        conn = psycopg.connect(self.settings.dsn,row_factory=dict_row,connect_timeout=5,
                                options='-c statement_timeout=10000 -c timezone=UTC')
+        expected = 'kumo_engine_'+self.settings.environment.lower()
+        if conn.info.dbname in ('kumo_engine_dev','kumo_engine_tst') and conn.info.dbname != expected:
+            conn.close()
+            raise PermissionError('PostgreSQL database belongs to a different environment')
+        return conn
 
     def initialize(self):
         with self.connect() as conn:
@@ -90,12 +95,19 @@ class Store:
                 version=int(path.name.split('_',1)[0])
                 if not conn.execute('SELECT version FROM kumo_task_engine.schema_version WHERE version=%s',(version,)).fetchone():
                     conn.execute(path.read_text())
+            self.validate_environment(conn)
 
     @contextmanager
     def transaction(self):
         with self.connect() as conn:
             conn.execute('SELECT pg_advisory_xact_lock(671928341)')
+            self.validate_environment(conn)
             yield conn
+
+    def validate_environment(self, conn):
+        rows = conn.execute("SELECT source->>'namespace' AS namespace FROM kumo_task_engine.dependency_graphs WHERE source->>'namespace' IS NOT NULL").fetchall()
+        if any(row['namespace'] != self.settings.metadata_namespace for row in rows):
+            raise PermissionError('PostgreSQL catalog belongs to a different environment')
 
     @staticmethod
     def event(conn,run_id,kind,attempt_id=None,**facts):
@@ -147,7 +159,7 @@ class Store:
             retrying=conn.execute("SELECT count(*) AS count FROM kumo_task_engine.attempts WHERE cleanup_state='PENDING'").fetchone()['count']
             runs=conn.execute('SELECT id,state,request_id,created_at,ended_at FROM kumo_task_engine.runs ORDER BY created_at DESC LIMIT 30').fetchall()
             catalog=conn.execute("SELECT EXISTS(SELECT 1 FROM kumo_task_engine.dependency_graphs WHERE key='dev-workflow-catalog') AS installed").fetchone()['installed']
-        return dict(ok=True,mode='POSTGRES_TASK_PROTOTYPE',environment='DEV',counts={r['state']:r['count'] for r in counts},cleanupPending=cleanup,cleanupRetrying=retrying,runs=runs,catalogInstalled=catalog)
+        return dict(ok=True,mode='POSTGRES_TASK_PROTOTYPE',environment=self.settings.environment,counts={r['state']:r['count'] for r in counts},cleanupPending=cleanup,cleanupRetrying=retrying,runs=runs,catalogInstalled=catalog)
 
     def cancel(self,run_id):
         run_id=uuid.UUID(str(run_id))
@@ -205,6 +217,8 @@ class Store:
                 self.event(conn,run_id,'FINISHED',state=state)
                 conn.execute('UPDATE kumo_task_engine.runs SET terminal_event_written=true WHERE id=%s',(run_id,))
                 self.queue_dependency_work(conn,run_id)
+                from .notifications import enqueue
+                enqueue(conn,run_id,state)
         else:
             state='UNKNOWN' if 'UNKNOWN' in states else 'QUEUED' if all(s=='QUEUED' for s in states) else 'RUNNING'
             conn.execute('UPDATE kumo_task_engine.runs SET state=%s WHERE id=%s',(state,run_id))

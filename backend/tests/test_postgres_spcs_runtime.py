@@ -35,7 +35,7 @@ class RuntimeUnitTests(unittest.TestCase):
         apply([dict(PARAMETER_KEY='STREAM_DISPATCH_ENABLED',ACTIVE_FL=True,VALUE_TYPE='BOOLEAN',PARAMETER_VALUE='true')])
         self.assertTrue(apply.__globals__['LEGACY_ENGINE_RETIRED'])
         self.assertFalse(apply.__globals__['STREAM_DISPATCH_ENABLED'])
-        with self.assertRaises(ValueError):load_config(KUMO_ENV='TST',KUMO_POSTGRES_ENGINE_PRIMARY='true',KUMO_TASK_PROTOTYPE_ENABLED='true')
+        self.assertTrue(load_config(KUMO_ENV='TST',KUMO_POSTGRES_ENGINE_PRIMARY='true',KUMO_TASK_PROTOTYPE_ENABLED='true')['POSTGRES_ENGINE_PRIMARY'])
 
     def test_postgres_service_renderer_keeps_private_endpoint_and_persistent_volume(self):
         import importlib.util

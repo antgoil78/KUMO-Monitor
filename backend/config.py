@@ -133,8 +133,8 @@ KUMO_ACTIVITY_LEASE_SECONDS = int(os.getenv("KUMO_ACTIVITY_LEASE_SECONDS", "90")
 KUMO_LOOKUP_USER_PROFILE = os.getenv("KUMO_LOOKUP_USER_PROFILE", "false").strip().lower() in ("1", "true", "yes", "y")
 ORCHESTRATION_RUNS_ENABLED = os.getenv("KUMO_ORCHESTRATION_RUNS_ENABLED", "false").strip().lower() in ("1", "true", "yes")
 POSTGRES_ENGINE_PRIMARY = os.getenv('KUMO_POSTGRES_ENGINE_PRIMARY','').lower() == 'true'
-if POSTGRES_ENGINE_PRIMARY and (ENVIRONMENT != 'DEV' or os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower() != 'true'):
-    raise ValueError('The primary PostgreSQL engine requires the DEV task engine to be enabled')
+if POSTGRES_ENGINE_PRIMARY and os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower() != 'true':
+    raise ValueError('The primary PostgreSQL engine requires the task engine to be enabled')
 LEGACY_ENGINE_RETIRED = POSTGRES_ENGINE_PRIMARY
 STREAM_DISPATCH_ENABLED = False
 
