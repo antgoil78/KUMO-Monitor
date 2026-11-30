@@ -7,7 +7,7 @@ export function useConfigurationSource() {
   const { health, error, retry } = useBackendHealth()
   useEffect(() => {
     if (!health) return
-    const available = health.environment === 'DEV' && health.taskPrototypeEnabled === true
+    const available = ['DEV', 'TST'].includes(health.environment) && health.taskPrototypeEnabled === true
     setEnabled(available)
     setSource(available && (health.postgresEnginePrimary || window.sessionStorage.getItem('kumoConfigurationSource') !== 'SNOWFLAKE') ? 'POSTGRES' : 'SNOWFLAKE')
   }, [health])
@@ -28,7 +28,7 @@ export default function ConfigurationSource({ selection, disabled, revision, rev
   if (!selection.enabled) return null
   return <div className="orchestration-context">
     <label hidden style={{ display: 'none' }}>Configuration source <select aria-label="Configuration source" value={selection.source || 'POSTGRES'} disabled={disabled || selection.primary} onChange={event => selection.change(event.target.value)}>
-      <option value="POSTGRES">PostgreSQL · DEV workflows</option>
+      <option value="POSTGRES">PostgreSQL · workflows</option>
       <option value="SNOWFLAKE">Snowflake · existing workflows</option>
     </select></label>
     {selection.trial && <small>Master configuration{revision ? ` · revision ${revision}` : ''}. Changes apply to new executions; active executions keep their saved settings.</small>}

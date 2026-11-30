@@ -1,4 +1,4 @@
-"""The complete DEV catalog in PostgreSQL, with derived execution capabilities.
+"""The complete environment catalog in PostgreSQL, with derived execution capabilities.
 
 Import is explicit. Reads and edits never access Snowflake. Compiled graph nodes
 are derived from the master catalog; incompatible definitions remain visible.
@@ -112,13 +112,21 @@ def read_source():
     import config
     import snowflake_client as sf
     import orchestration_configuration as schema
-    if config.ORCHESTRATION_NAMESPACE!='KUMO_DEV.MONITOR_META':raise ValueError('Import is DEV only')
-    with sf.connection_scope(force_service=True):data=schema.read_catalog()
+    from .settings import Settings
+    settings=Settings.from_environment()
+    with sf.connection_scope(force_service=True):
+        config.apply_environment(sf.query_service(
+            f'SELECT PARAMETER_KEY,PARAMETER_VALUE,VALUE_TYPE,ACTIVE_FL,IS_SECRET FROM {config.PARAMETER_STORE} '
+            "WHERE INSTANCE_NAME='DEFAULT' AND PARAMETER_GROUP='ENVIRONMENT'",include_context=False))
+        if config.ORCHESTRATION_NAMESPACE != settings.metadata_namespace or config.APP_NAMESPACE != settings.namespace:
+            raise ValueError('Import source namespace must match the task engine environment')
+        data=schema.read_catalog()
     return {key:data[key] for key in ('workflows','jobs','raw_records')}
 
 
 def master(store):
     with store.connect() as conn:
+        store.validate_environment(conn)
         return conn.execute('SELECT * FROM kumo_task_engine.dependency_graphs WHERE key=%s',(CATALOG_KEY,)).fetchone()
 
 
@@ -155,10 +163,10 @@ def import_catalog(store,raw,actor):
                 for index,job in enumerate(node['plan']['jobs']):
                     raw['raw_records'].append(dict(WORKFLOW_ID=identity,JOB_ID=job['key'],PARENT_ID=node['plan']['jobs'][index-1]['key'] if index else identity,
                         TRIGGER_TYPE='DEP',SUCCESS=None,WARNING=None,ERROR=None,SQL=None,ALLOW=True,PARENT_MUST_BE_NEWER=False))
-        definition=compile_catalog(dict(key=CATALOG_KEY,name='DEV workflow catalog',enabled=True,catalog=raw))
+        definition=compile_catalog(dict(key=CATALOG_KEY,name=store.settings.environment+' workflow catalog',enabled=True,catalog=raw))
         row=conn.execute('''INSERT INTO kumo_task_engine.dependency_graphs(id,key,name,enabled,definition,definition_hash,source,created_by,updated_by,configuration_managed)
             VALUES(%s,%s,%s,true,%s,%s,%s,%s,%s,true) RETURNING *''',(uuid.uuid4(),CATALOG_KEY,definition['name'],Jsonb(definition),digest(definition),
-            Jsonb(dict(namespace='KUMO_DEV.MONITOR_META',scope='Complete workflow and job configuration; schedules copied as paused PostgreSQL intent')),actor,actor)).fetchone()
+            Jsonb(dict(namespace=store.settings.metadata_namespace,scope='Complete workflow and job configuration; schedules copied as paused PostgreSQL intent')),actor,actor)).fetchone()
         record_revision(conn,row)
     return row
 
@@ -167,8 +175,9 @@ class CatalogConfiguration:
     def __init__(self,store):self.store=store
 
     def graph(self,conn):
+        self.store.validate_environment(conn)
         row=conn.execute('SELECT * FROM kumo_task_engine.dependency_graphs WHERE key=%s',(CATALOG_KEY,)).fetchone()
-        if not row:raise LookupError('Import the DEV workflow catalog first')
+        if not row:raise LookupError('Import the environment workflow catalog first')
         return row
 
     def payload(self,conn,graph):
@@ -179,7 +188,7 @@ class CatalogConfiguration:
             workflow['SOURCE_SCHEDULE_ENABLED']=bool(workflow.get('IS_SCHEDULE_ENABLED'))
             workflow['IS_SCHEDULE_ENABLED']=False
         history=conn.execute('SELECT revision,changed_by,changed_at FROM kumo_task_engine.graph_revisions WHERE graph_id=%s ORDER BY revision DESC LIMIT 30',(graph['id'],)).fetchall()
-        return dict(result,source='PostgreSQL · DEV workflow catalog',configurationStore='POSTGRES',catalogScope='ALL',graphId=graph['id'],revision=graph['revision'],revisions=history,
+        return dict(result,source='PostgreSQL · '+self.store.settings.environment+' workflow catalog',configurationStore='POSTGRES',catalogScope='ALL',graphId=graph['id'],revision=graph['revision'],revisions=history,
             executionIssues=graph['definition']['executionIssues'])
 
     def read(self):

@@ -209,7 +209,7 @@ def register(app,actor_context):
 
     @app.cli.group('task-engine')
     def commands():
-        """Opt-in DEV PostgreSQL/native-task prototype."""
+        """Opt-in PostgreSQL/native-task engine."""
 
     @commands.command('init')
     def initialize():
@@ -231,18 +231,20 @@ def register(app,actor_context):
     def import_wf1(apply,expected_revision):
         from .dependencies import Graphs
         from .wf1 import read_source,snapshot
-        db=store();body,source=snapshot(read_source())
+        db=store()
+        if db.settings.environment != 'DEV':raise click.ClickException('The WF1 trial import is DEV only')
+        body,source=snapshot(read_source())
         if apply:click.echo(json.dumps(encode(Graphs(db).install(body,'LOCAL_DEV_CLI',source,expected_revision)),indent=2))
         else:click.echo(json.dumps(dict(ok=True,applied=False,graph=body,source=source),indent=2))
 
     @commands.command('import-catalog')
-    @click.option('--apply',is_flag=True,help='Promote all DEV workflow/job definitions to PostgreSQL once')
+    @click.option('--apply',is_flag=True,help='Promote workflow/job definitions for this environment to PostgreSQL once')
     def import_complete_catalog(apply):
         from .catalog import compile_catalog,import_catalog,read_source,master
         db=store()
         if apply and master(db):raise click.ClickException('The PostgreSQL master is already installed; no Snowflake definitions were read')
         raw=read_source()
-        graph=import_catalog(db,raw,'LOCAL_DEV_CLI')['definition'] if apply else compile_catalog(dict(key='dev-workflow-catalog',name='DEV workflow catalog',catalog=raw))
+        graph=import_catalog(db,raw,'LOCAL_DEV_CLI')['definition'] if apply else compile_catalog(dict(key='dev-workflow-catalog',name=db.settings.environment+' workflow catalog',catalog=raw))
         click.echo(json.dumps(dict(ok=True,applied=apply,workflows=len(raw['workflows']),jobs=len(raw['jobs']),executableWorkflows=len(graph['nodes']),
             blockedWorkflows={w['WORKFLOW_NAME']:graph['executionIssues'][w['WORKFLOW_ID']] for w in raw['workflows'] if graph['executionIssues'][w['WORKFLOW_ID']]}),indent=2))
 
@@ -274,7 +276,7 @@ def register(app,actor_context):
     def schedule(once):
         from .schedules import Scheduler
         worker=Scheduler(store())
-        click.echo('DEV trial scheduler started; scheduling checks use PostgreSQL only')
+        click.echo('Backend scheduler started; scheduling checks use PostgreSQL only')
         while True:
             try:
                 processed=worker.step(execution_enabled=os.getenv('KUMO_ORCHESTRATION_RUNS_ENABLED','').lower()=='true')
@@ -302,7 +304,7 @@ def register(app,actor_context):
                     except Exception as exc:click.echo('Worker heartbeat unavailable: '+type(exc).__name__,err=True)
                     time.sleep(5)
             Thread(target=heartbeat,name='native-worker-heartbeat',daemon=True).start()
-        click.echo('DEV prototype worker started; only recorded disposable attempts are eligible')
+        click.echo('Native task worker started; only recorded disposable attempts are eligible')
         while True:
             try:
                 enabled=os.getenv('KUMO_TASK_ENGINE_WORKER_ENABLED','true').lower()=='true'
@@ -315,3 +317,20 @@ def register(app,actor_context):
                 continue
             if once:return
             if not processed:time.sleep(1)  # PostgreSQL-only idle check; never touches Snowflake.
+
+    @commands.command('notify')
+    @click.option('--once',is_flag=True,help='Deliver at most one pending workflow notification')
+    def notify(once):
+        from .notifications import Notifier,enabled
+        if not enabled():raise click.ClickException('Workflow notification delivery is disabled')
+        notifier=Notifier(store())
+        while True:
+            try:
+                processed=notifier.step()
+            except Exception as exc:
+                if once:raise click.ClickException('Notification worker paused: '+type(exc).__name__) from None
+                click.echo('Notification worker paused: '+type(exc).__name__,err=True)
+                time.sleep(5)
+                continue
+            if once:return
+            if not processed:time.sleep(1)

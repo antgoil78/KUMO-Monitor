@@ -18,6 +18,27 @@ def load(name):
 
 
 class PostgresEnvironmentPreparationTests(unittest.TestCase):
+    def test_app_engine_spec_preserves_endpoint_and_separates_tst_credentials(self):
+        renderer = load('configure_engine')
+        original = dict(spec=dict(containers=[dict(name='monitor',env=dict(KUMO_ENV='TST',
+            KUMO_ENVIRONMENT_TABLE='KUMO_TST.MONITOR_META.APPLICATION_PARAMETERS'),
+            resources=dict(limits=dict(cpu='1',memory='6Gi'),requests=dict(cpu='0.5',memory='0.5Gi')))],
+            endpoints=[dict(name='kumo-monitor-tst-ui',port=5000,public=True)]),
+            capabilities=dict(securityContext=dict(executeAsCaller=True)))
+        result=renderer.configure(original,environment='TST',
+            image='example.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-1-1-abc',
+            digest='sha256:'+'a'*64,postgres_host='kumo-monitor-postgres-service.tst1.svc.spcs.internal')
+        app=result['spec']['containers'][0]
+        self.assertEqual(result['spec']['endpoints'],original['spec']['endpoints'])
+        self.assertEqual(result['capabilities'],original['capabilities'])
+        self.assertEqual(app['env']['KUMO_POSTGRES_DATABASE'],'kumo_engine_tst')
+        self.assertEqual(app['env']['KUMO_ORCHESTRATION_RUNS_ENABLED'],'false')
+        self.assertEqual(app['resources']['requests']['cpu'],'0.25')
+        self.assertEqual(original['spec']['containers'][0]['resources']['requests']['cpu'],'0.5')
+        self.assertEqual(len(app['secrets']),2)
+        self.assertTrue(all(s['snowflakeSecret']['objectName']=='KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS' for s in app['secrets']))
+        self.assertNotIn('KUMO_POSTGRES_PASSWORD',app['env'])
+
     def test_default_preserves_dev_and_tst_is_completely_isolated(self):
         renderer = load('render_postgres_service')
         for environment in ('DEV', 'TST'):

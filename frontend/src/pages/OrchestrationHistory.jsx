@@ -30,7 +30,8 @@ function RowStatus({ status }) {
 
 export default function OrchestrationHistory({ workflowId = '', workflowName = '', jobId = '', jobName = '', historyState = null, onNavigate, returnContext = null }) {
   const selection = useConfigurationSource()
-  const { source } = selection
+  const [archive, setArchive] = useState(historyState?.archive || false)
+  const source = archive && selection.source === 'POSTGRES' ? 'SNOWFLAKE' : selection.source
   const [filters, setFilters] = useState(() => historyState?.filters || { workflowId, jobId, search: '', status: '', days: 30, limit: 25 })
   const [search, setSearch] = useState(filters.search)
   const [cursors, setCursors] = useState(historyState?.cursors || [''])
@@ -44,7 +45,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
   const [copied, setCopied] = useState('')
   const [planSelection, setPlanSelection] = useState(null)
   const force = useRef(false)
-  const { data: live } = useOrchestrationMonitor(!!source, source)
+  const { data: live } = useOrchestrationMonitor(!!selection.source && !archive, selection.source)
   const query = useMemo(() => ({ ...filters, cursor: cursors[page] || '' }), [filters, cursors, page])
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
     return () => window.clearInterval(timer)
   }, [])
 
-  const runs = (result?.runs || []).map(run => liveRun(run, live, result.generatedAt))
+  const runs = (result?.runs || []).map(run => archive ? run : liveRun(run, live, result.generatedAt))
   const workflowOptions = new Map((live?.rows || []).map(row => [row.WORKFLOW_ID, row.WORKFLOW_NAME]))
   const jobOptions = new Map()
   for (const row of live?.rows || []) if (!filters.workflowId || row.WORKFLOW_ID === filters.workflowId) {
@@ -86,7 +87,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
   }
   function open(run, job, kind) {
     const historyContext = { workflowId, workflowName, jobId, jobName, returnContext,
-      historyState: { filters, cursors, page, expanded: [...expanded] } }
+      historyState: { archive, filters, cursors, page, expanded: [...expanded] } }
     onNavigate(kind === 'log' ? 'executionLog' : 'dag', { workflowId: run.workflowId,
       workflowName: job ? `${run.workflowName} / ${job.name}` : run.workflowName,
       workflowType: job?.type || (run.jobs.some(row => row.type === 'DBT') ? 'DBT' : 'SQL'),
@@ -111,6 +112,10 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
   return <section className="page om-page oh-page">
     <PageHeader breadcrumb="Workflow / History" title="Execution History" subtitle="Workflow runs and their jobs, in execution order." actions={<div className="oh-header-actions"><button className="button" type="button" onClick={() => onNavigate('orchestrationMonitor', returnContext || {})}>← Monitor</button><button className="button" type="button" disabled={loading} onClick={() => { force.current = true; setReload(value => value + 1) }}>{loading ? 'Loading…' : '↻ Refresh'}</button></div>} />
     <ConfigurationSource selection={selection} disabled={loading} />
+    {selection.source === 'POSTGRES' && <label>Execution history <select className="status-select" aria-label="Execution history source" value={archive ? 'SNOWFLAKE' : 'POSTGRES'} onChange={event => { setArchive(event.target.value === 'SNOWFLAKE'); setCursors(['']); setPage(0); setExpanded(new Set()); setPlanSelection(null) }}>
+      <option value="POSTGRES">Current engine</option><option value="SNOWFLAKE">Earlier Snowflake runs</option>
+    </select></label>}
+    {archive && <p className="om-footnote">Earlier runs are read from Snowflake when requested. Refresh to reload; this archive does not poll Snowflake.</p>}
     {error && <div className="alert error" role="alert">{error}</div>}
     <form className="oh-filters" onSubmit={event => { event.preventDefault(); change({ search: search.trim() }) }}>
       <div className="oh-search"><input className="search-input" type="search" aria-label="Search execution history" placeholder="Workflow, job, requester or run ID…" value={search} onChange={event => setSearch(event.target.value)} /><button className="button" type="submit">Search</button></div>

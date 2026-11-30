@@ -1375,11 +1375,11 @@ def bind_request_context():
     if (config.POSTGRES_ENGINE_PRIMARY and request.method not in ('GET','HEAD','OPTIONS')
             and request.path.startswith('/api/orchestration/')
             and not request.path.startswith(TASK_PROTOTYPE_PREFIX)):
-        return _json_error('PostgreSQL owns DEV orchestration. Reload the Workflow page.',410)
+        return _json_error('PostgreSQL owns orchestration. Reload the Workflow page.',410)
     if (request.path.startswith('/api/') and request.path not in _CACHE_ONLY_PATHS
             and not request.path.startswith(TASK_PROTOTYPE_PREFIX)
             and not (request.path=='/api/events' and (config.POSTGRES_ENGINE_PRIMARY or request.args.get('orchestrationSource')=='POSTGRES')
-                     and os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower()=='true' and config.ENVIRONMENT=='DEV')
+                     and os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower()=='true' and config.ENVIRONMENT in ('DEV','TST'))
             and request.method != 'OPTIONS'):
         try:
             _ensure_environment()
@@ -1514,7 +1514,7 @@ def _health_snapshot():
         "environmentReady": _environment_ready,
         "environmentError": _environment_error,
         "streamDispatchEnabled": config.STREAM_DISPATCH_ENABLED,
-        "taskPrototypeEnabled": os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower() == 'true' and config.ENVIRONMENT == 'DEV',
+        "taskPrototypeEnabled": os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower() == 'true' and config.ENVIRONMENT in ('DEV','TST'),
         "objectContext": {
             "environment": config.ENVIRONMENT or None,
             "environmentTable": config.T_APPLICATION_PARAMETERS,
@@ -2175,7 +2175,7 @@ def events():
     client_metadata = {
         "clientId": str(request.args.get("clientId") or "")[:100],
         "page": str(request.args.get("page") or "Unknown page")[:100],
-        "orchestrationSource": 'POSTGRES' if (config.POSTGRES_ENGINE_PRIMARY or request.args.get('orchestrationSource')=='POSTGRES') and os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower()=='true' and config.ENVIRONMENT=='DEV' else 'SNOWFLAKE',
+        "orchestrationSource": 'POSTGRES' if (config.POSTGRES_ENGINE_PRIMARY or request.args.get('orchestrationSource')=='POSTGRES') and os.getenv('KUMO_TASK_PROTOTYPE_ENABLED','').lower()=='true' and config.ENVIRONMENT in ('DEV','TST') else 'SNOWFLAKE',
         "ipAddress": _client_ip(),
         "userName": actor.get("userName") or "UNKNOWN",
         "displayName": actor.get("displayName") or actor.get("userName") or "Unknown user",

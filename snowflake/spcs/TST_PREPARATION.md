@@ -54,6 +54,43 @@ without importing configuration, executions or schedule intent from DEV.
 
 ## Work required before application cutover
 
+The shared code now supports DEV/TST task namespaces, environment-fenced catalog
+import and paused schedule migration. `migrate_dev_postgres_schedules.py` retains
+its existing module name for compatibility; the implementation selects the
+environment from `Settings` and supports both environments. The persisted master
+catalog key is also unchanged, so existing DEV configuration needs no rename.
+
+History offers **Current engine** and **Earlier Snowflake runs**. The archive is
+read explicitly, without starting the Snowflake Monitor poller. Its log/DAG links
+retain their original source. No historical execution records are copied.
+
+Migration 009 adds a PostgreSQL completion-notification outbox. Enable
+`KUMO_PG_NOTIFICATIONS_ENABLED=true` to enqueue new workflow completions and run
+the supervised notifier. It reuses the target environment's existing notification
+rules, recipient groups, activation timestamp and `SP_SEND_WORKFLOW_EMAIL`.
+Idle notification checks use PostgreSQL only. A delivery error leaves the workflow
+outcome unchanged; `ERROR` or interrupted `SENDING` entries require operator review
+before any resend because a lost reply can hide a successful email. Reports appear
+in the execution event log and `kumo_task_engine.notifications`. Existing completed
+runs are not backfilled or emailed. Automated delivery tests mock the sender.
+
+Prepare the existing app specification with `configure_engine.py`, selecting a
+published image and verified digest. Execution is disabled by default. This tool
+does not deploy, preserves endpoints/caller rights/limits, binds the environment's
+secret, and requests the same 0.25 vCPU as the verified DEV app. It never updates
+the PostgreSQL service or its volume.
+
+```bash
+python snowflake/spcs/configure_engine.py --env TST \
+  --specification /tmp/tst-current-specification.json \
+  --image <published-shared-app-image> --digest sha256:<verified-digest> \
+  --postgres-host kumo-monitor-postgres-service.my3v.svc.spcs.internal \
+  --output /tmp/tst-staged-specification.json
+```
+
+The release sequence below remains required; code availability alone is not a
+completed cutover.
+
 1. Remove DEV-only feature gates in the shared backend and frontend. Bind native
    task addresses, the command resolver and task-history queries to TST, and add
    tests proving that TST cannot dispatch, inspect or clean up DEV tasks.

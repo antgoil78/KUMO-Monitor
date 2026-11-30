@@ -1,4 +1,4 @@
-"""Register saved DEV catalog schedules without replacing PostgreSQL edits.
+"""Register saved environment catalog schedules without replacing PostgreSQL edits.
 
 Preview by default. New schedules are paused; activation uses the normal
 revision-checked schedule controls after migration. No Snowflake access.
@@ -17,9 +17,9 @@ from task_engine.settings import Settings
 from task_engine.store import Conflict, Store
 
 
-def migrate(store, *, apply=False, expected_revision=None, actor='DEV_SCHEDULE_MIGRATION'):
-    if store.settings.namespace != 'KUMO_DEV.MONITOR_APP':
-        raise ValueError('This migration is DEV only')
+def migrate(store, *, apply=False, expected_revision=None, actor=None):
+    environment = store.settings.environment
+    actor = actor or environment+'_SCHEDULE_MIGRATION'
     if apply and type(expected_revision) is not int:
         raise ValueError('Apply requires the reviewed catalog revision')
     with store.transaction() as conn:
@@ -59,10 +59,10 @@ def migrate(store, *, apply=False, expected_revision=None, actor='DEV_SCHEDULE_M
             workflows=len(catalog['workflows']), jobs=len(catalog['jobs']),
             preservedScheduleIds=preserved, created=[],
             planned=[dict(workflowId=w['WORKFLOW_ID'], workflow=w['WORKFLOW_NAME'],
-                workflowEnabled=bool(w['IS_ENABLED']), **values) for w, values, _ in missing])
+                workflowEnabled=bool(w['IS_ENABLED']), sourceScheduleEnabled=bool(w.get('IS_SCHEDULE_ENABLED')), **values) for w, values, _ in missing])
         if apply:
             for workflow, values, target in missing:
-                request_id = 'dev-workflow-schedule-migration:v1:' + workflow['WORKFLOW_ID']
+                request_id = environment.lower()+'-workflow-schedule-migration:v1:' + workflow['WORKFLOW_ID']
                 identity = uuid.uuid5(uuid.NAMESPACE_URL, request_id)
                 creation_hash = hashlib.sha256(json.dumps(dict(values, plan=target), sort_keys=True).encode()).hexdigest()
                 # Disabled workflows also retain their paused schedule intent.
@@ -73,7 +73,7 @@ def migrate(store, *, apply=False, expected_revision=None, actor='DEV_SCHEDULE_M
                     (identity,request_id,creation_hash,values['name'],values['cron'],values['timezone'],
                      Jsonb(target),values['graceSeconds'],actor,actor)).fetchone()
                 Schedules.audit(conn,row,'CREATED',actor,definition=dict(values,plan=target),
-                                migration='dev-workflow-schedules-v1',catalogRevision=graph['revision'])
+                                migration=environment.lower()+'-workflow-schedules-v1',catalogRevision=graph['revision'])
                 record(conn,'schedule','SCHEDULE_MIGRATED',graph_id=graph['id'],graph_revision=graph['revision'],
                        schedule_id=identity,actor=actor,workflowId=workflow['WORKFLOW_ID'],enabled=False,
                        sourceScheduleEnabled=bool(workflow.get('IS_SCHEDULE_ENABLED')))

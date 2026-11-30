@@ -70,8 +70,8 @@ class ValidationTests(unittest.TestCase):
                      [dict(sql='SELECT 1',timeoutSeconds=True)], [dict(sql='SELECT 1',timeoutSeconds=301)]]:
             with self.subTest(jobs=jobs),self.assertRaises(ValueError):normalize(plan(jobs=jobs))
 
-    def test_settings_reject_non_dev_and_unsafe_identifiers(self):
-        for args in [dict(namespace='KUMO_TST.MONITOR_APP'),dict(warehouse='X; DROP TASK X'),dict(lease_seconds=10)]:
+    def test_settings_reject_unsupported_environment_and_unsafe_identifiers(self):
+        for args in [dict(namespace='KUMO_PROD.MONITOR_APP'),dict(warehouse='X; DROP TASK X'),dict(lease_seconds=10)]:
             with self.subTest(args=args),self.assertRaises(ValueError):Settings('unused',**args)
 
 
@@ -342,7 +342,7 @@ class ApiTests(unittest.TestCase):
         with patch.object(self.application.config,'POSTGRES_ENGINE_PRIMARY',True):
             response=self.client.put('/api/orchestration/configuration',json={})
         self.assertEqual(response.status_code,410)
-        self.assertIn('PostgreSQL owns DEV orchestration',response.get_data(as_text=True))
+        self.assertIn('PostgreSQL owns orchestration',response.get_data(as_text=True))
 
     def test_primary_engine_accepts_only_configured_workflow_admission(self):
         with patch.dict(os.environ,KUMO_POSTGRES_ENGINE_PRIMARY='true'):
@@ -415,7 +415,7 @@ class ApiTests(unittest.TestCase):
 
     def test_feature_flag_and_non_dev_environment_prevent_database_access(self):
         with patch.object(self.integration,'store',wraps=lambda:Store(Settings.from_environment())):
-            for values in [dict(KUMO_TASK_PROTOTYPE_ENABLED='false'),dict(KUMO_TASK_PROTOTYPE_ENABLED='true',KUMO_ENV='TST')]:
+            for values in [dict(KUMO_TASK_PROTOTYPE_ENABLED='false'),dict(KUMO_TASK_PROTOTYPE_ENABLED='true',KUMO_ENV='PROD')]:
                 with self.subTest(values=values),patch.dict(os.environ,values),patch.object(Store,'connect') as connect:
                     self.assertEqual(self.client.get(self.integration.PREFIX).status_code,503)
                     connect.assert_not_called()

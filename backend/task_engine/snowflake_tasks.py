@@ -7,10 +7,10 @@ class TaskDrift(RuntimeError):
     pass
 
 
-def body_for(job):
+def body_for(job, namespace='KUMO_DEV.MONITOR_APP'):
     if job['snapshot'].get('command') is not None:
         from .commands import task_body
-        return task_body(job['snapshot']['command'],job['run_id'])
+        return task_body(job['snapshot']['command'],job['run_id'],namespace)
     # The prototype validator accepts one SELECT expression only. A native SQL
     # error propagates to FAILED; no wrapper can hide it behind SUCCEEDED.
     return job['snapshot']['sql']
@@ -65,7 +65,7 @@ class SnowflakeTasks:
             cur=conn.cursor(DictCursor)
             try:
                 cur.execute('USE ROLE '+self.settings.role)
-                cur.execute("ALTER SESSION SET QUERY_TAG='KUMO_DEV_POSTGRES_TASK_PROTOTYPE',STATEMENT_TIMEOUT_IN_SECONDS=45")
+                cur.execute("ALTER SESSION SET QUERY_TAG='KUMO_"+self.settings.environment+"_POSTGRES_TASK_ENGINE',STATEMENT_TIMEOUT_IN_SECONDS=45")
                 cur.execute(sql,params)
                 return [{str(k).lower():v for k,v in row.items()} for row in cur.fetchall()]
             finally:
@@ -83,7 +83,7 @@ class SnowflakeTasks:
         canonical=lambda s:re.sub(r'\s+',' ',str(s)).strip().rstrip(';')
         if (task.get('owner')!=self.settings.role or task.get('schedule') or task.get('condition')
                 or str(task.get('warehouse')).upper()!=self.settings.warehouse
-                or canonical(task['definition'])!=canonical(body_for(job))
+                or canonical(task['definition'])!=canonical(body_for(job,self.settings.namespace))
                 or task.get('comment')!='KUMO PostgreSQL prototype attempt '+str(job['id'])
                 or (job.get('task_id') and str(task['id'])!=job['task_id'])):
             raise TaskDrift('Task definition/ownership changed; operator review is required')
@@ -93,7 +93,7 @@ class SnowflakeTasks:
         address=self.address(job)
         self.query('CREATE TASK IF NOT EXISTS '+address+' WAREHOUSE='+self.settings.warehouse+
                    ' USER_TASK_TIMEOUT_MS='+str(job['snapshot']['timeoutSeconds']*1000)+
-                   " TASK_AUTO_RETRY_ATTEMPTS=0 COMMENT='KUMO PostgreSQL prototype attempt "+str(job['id'])+"' AS "+body_for(job))
+                   " TASK_AUTO_RETRY_ATTEMPTS=0 COMMENT='KUMO PostgreSQL prototype attempt "+str(job['id'])+"' AS "+body_for(job,self.settings.namespace))
         return str(self.inspect(job)['id'])
 
     def execute(self,job):
@@ -104,11 +104,12 @@ class SnowflakeTasks:
         # Exact unique task name, namespace and bounded submission time. Preserve
         # SCHEDULED rows with no query ID; they are real outstanding submissions.
         address=self.address(job)
+        database,schema=self.settings.namespace.split('.')
         rows=self.query("SELECT STATE,QUERY_ID,GRAPH_RUN_GROUP_ID,ATTEMPT_NUMBER,ERROR_CODE,ERROR_MESSAGE,QUERY_START_TIME,COMPLETED_TIME "
-                        "FROM TABLE(KUMO_DEV.INFORMATION_SCHEMA.TASK_HISTORY(TASK_NAME=>%s,"
+                        "FROM TABLE("+database+".INFORMATION_SCHEMA.TASK_HISTORY(TASK_NAME=>%s,"
                         "SCHEDULED_TIME_RANGE_START=>TO_TIMESTAMP_LTZ(%s),RESULT_LIMIT=>100)) "
-                        "WHERE DATABASE_NAME='KUMO_DEV' AND SCHEMA_NAME='MONITOR_APP' ORDER BY SCHEDULED_TIME",
-                        (address.rsplit('.',1)[1],str(job['submit_started_at'])))
+                        "WHERE DATABASE_NAME=%s AND SCHEMA_NAME=%s ORDER BY SCHEDULED_TIME",
+                        (address.rsplit('.',1)[1],str(job['submit_started_at']),database,schema))
         if len({str(r['graph_run_group_id']) for r in rows})>1:
             raise TaskDrift('Multiple native invocations exist for one attempt; do not choose or replay one automatically')
         if job.get('native_group_id') and any(str(r['graph_run_group_id'])!=job['native_group_id'] for r in rows):

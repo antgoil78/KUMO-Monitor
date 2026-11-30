@@ -60,7 +60,7 @@ class Monitor:
                 if not previous or previous['JOB_IS_ENABLED']:break
                 parent=previous.get('PARENT_JOB_ID')
             jobs.append(dict(job,PARENT_JOB_ID=parent))
-        return dict(ok=True,source='PostgreSQL · DEV workflow catalog',configurationStore='POSTGRES',
+        return dict(ok=True,source='PostgreSQL · '+self.store.settings.environment+' workflow catalog',configurationStore='POSTGRES',
             graphId=str(graph['id']),configurationRevision=graph['revision'],generatedAt=now(),
             workflows=[w for w in raw['workflows'] if w['WORKFLOW_ID'] in enabled],
             jobs=jobs,
