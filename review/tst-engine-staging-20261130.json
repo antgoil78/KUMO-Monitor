@@ -1,0 +1,280 @@
+{
+  "status": "PREPARATION_DBT_PROJECT_FIX_REQUIRED",
+  "environment": "TST",
+  "verifiedAt": "2026-11-30T14:24:18.788947+00:00",
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/24",
+  "sourceCommit": "3a03515959ec92e88030899fae813823a780b9a8",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-242-1-3a03515959ec",
+  "digest": "sha256:0395fdf82986b5bcb437e9363e2ca5c968bdda415dfcc8d7e8c019f856c394f2",
+  "build": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46435643801",
+  "validation": {
+    "ci": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46434674600",
+    "backendTests": 616,
+    "expectedFailures": 2,
+    "frontendUnitTests": 50,
+    "browserTests": 96,
+    "frontendBuild": "PASSED"
+  },
+  "staging": {
+    "TST_STAGE_CHECK": {
+      "ok": true,
+      "workflows": 22,
+      "jobs": 52,
+      "schedules": 15,
+      "allSchedulesPaused": true,
+      "schemaVersion": 9,
+      "legacyHistoryAccessible": true,
+      "readiness": {
+        "checks": {
+          "configuration": true,
+          "database": true,
+          "scheduler": true,
+          "schema": true,
+          "worker": true
+        },
+        "ok": true,
+        "source": "POSTGRES"
+      },
+      "businessRunsSubmitted": 0,
+      "notificationConfiguration": {
+        "RULES": 21,
+        "FAILURE_ENABLED": 21,
+        "INVALID": 0,
+        "existingUnconfiguredWorkflows": [
+          "MERC LOAD"
+        ]
+      },
+      "catalogRevision": 1,
+      "sourceEnabledSchedules": [
+        {
+          "workflowId": "7bd217dc-319c-5ee6-833d-cebe361cb26e",
+          "name": "LOAD RAW DAILY",
+          "cron": "0 6 * * 1-5",
+          "timezone": "UTC"
+        },
+        {
+          "workflowId": "1a080d0d-2f09-5d09-90e5-ac6e3b0eda59",
+          "name": "MAINTENANCE - CLEANUP",
+          "cron": "0 14 * * 1-5",
+          "timezone": "UTC"
+        }
+      ]
+    },
+    "TST_TASK_CHECK": {
+      "ok": false,
+      "runId": "c3a3e9cb-99f7-4bad-bc0b-ec067739150d",
+      "status": "FAILED",
+      "nativeCalls": 15,
+      "idleNativeCalls": 0,
+      "observationOnlyRecovery": true,
+      "originalSqlTaskId": "01c8c236-7f9b-4b60-0000-00000000f30b",
+      "jobs": [
+        {
+          "key": "sql-check",
+          "status": "SUCCESS",
+          "cleanup": "DONE",
+          "task": "KUMO_TST.MONITOR_APP.TMP_PG_ORCH_BC7890AD149743EA91C7C07682DB1737",
+          "queryId": "01c8c236-030c-15c4-0004-a4f208c319f2",
+          "error": null
+        },
+        {
+          "key": "dbt-parse-check",
+          "status": "FAILED",
+          "cleanup": "DONE",
+          "task": "KUMO_TST.MONITOR_APP.TMP_PG_ORCH_F10C14796DA244E081C4B38B42D7646C",
+          "queryId": "01c8c23a-030c-1562-0004-a4f208c30e8e",
+          "error": "DBT job failed. Last output lines:\ndbt 2.0.0\n   Loading ../dbt_effective_profiles_fhf2rn_r/profiles.yml\nCurrent runId: c3a3e9cb-99f7-4bad-bc0b-ec067739150d\n\n==================== Execution Summary =====================\nFinished 'parse' with 1 error for target 'kumo_TST' [3.5s].\n Run select system$get_dbt_log('01c8c23a-030c-1562-0004-a4f208c30eaa') for more details."
+        }
+      ]
+    }
+  },
+  "stagingQueryId": "01c8c23a-030c-15c4-0004-a4f208c31cb6",
+  "temporaryJobRemoved": true,
+  "postgres": {
+    "service": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_SERVICE",
+    "database": "kumo_engine_tst",
+    "dns": "kumo-monitor-postgres-service.my3v.svc.spcs.internal",
+    "schemaVersion": 9,
+    "serviceReady": true,
+    "serviceSpecificationUnchanged": true,
+    "persistentVolumeUnchanged": true
+  },
+  "currentApp": {
+    "service": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE",
+    "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-228-1-59e984ae6ba1",
+    "specificationUnchanged": true,
+    "settingsUnchanged": true
+  },
+  "snowflakeSchedules": {
+    "TASK_ORCH_MAINTENANCE": {
+      "state": "suspended",
+      "schedule": "1 MINUTE"
+    },
+    "TASK_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_SCHEDULER": {
+      "state": "started",
+      "schedule": "USING CRON 0 14 * * 1-5 UTC"
+    },
+    "TASK_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_SCHEDULER": {
+      "state": "started",
+      "schedule": "USING CRON 0 6 * * 1-5 UTC"
+    }
+  },
+  "appCutoverPerformed": false,
+  "notificationTestMessagesSent": 0,
+  "preparedSpecification": {
+    "spec": {
+      "containers": [
+        {
+          "name": "monitor",
+          "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-242-1-3a03515959ec",
+          "sha256": "@sha256:0395fdf82986b5bcb437e9363e2ca5c968bdda415dfcc8d7e8c019f856c394f2",
+          "env": {
+            "KUMO_ENVIRONMENT_TABLE": "KUMO_TST.MONITOR_META.APPLICATION_PARAMETERS",
+            "KUMO_ENV": "TST",
+            "KUMO_DEPLOYMENT_ENV": "TEST",
+            "SNOWFLAKE_WAREHOUSE": "KUMO_ELT_GEN_1",
+            "KUMO_TASK_WAREHOUSE": "KUMO_ELT_GEN_1",
+            "KUMO_LIM_ROLE": "KUMO_ADMIN",
+            "KUMO_AUTO_RESUME_TASKS": "false",
+            "SNOWFLAKE_STATEMENT_TIMEOUT_SECONDS": "7200",
+            "SNOWFLAKE_NETWORK_TIMEOUT_SECONDS": "7200",
+            "KUMO_ORCHESTRATION_RUNS_ENABLED": "false",
+            "KUMO_TASK_PROTOTYPE_ENABLED": "true",
+            "KUMO_POSTGRES_ENGINE_PRIMARY": "true",
+            "KUMO_TASK_ENGINE_RUNTIME_ENABLED": "true",
+            "KUMO_PG_BUSINESS_JOBS_ENABLED": "true",
+            "KUMO_TASK_ENGINE_WORKER_ENABLED": "false",
+            "KUMO_PG_NOTIFICATIONS_ENABLED": "true",
+            "KUMO_POSTGRES_HOST": "kumo-monitor-postgres-service.my3v.svc.spcs.internal",
+            "KUMO_POSTGRES_DATABASE": "kumo_engine_tst",
+            "KUMO_PG_TASK_NAMESPACE": "KUMO_TST.MONITOR_APP",
+            "KUMO_PG_TASK_ROLE": "KUMO_ADMIN",
+            "KUMO_PG_TASK_WAREHOUSE": "KUMO_ELT_GEN_1"
+          },
+          "readinessProbe": {
+            "port": 5000,
+            "path": "/api/orchestration/task-engine/ready"
+          },
+          "resources": {
+            "limits": {
+              "memory": "6Gi",
+              "cpu": "1"
+            },
+            "requests": {
+              "memory": "0.5Gi",
+              "cpu": "0.25"
+            }
+          },
+          "secrets": [
+            {
+              "snowflakeSecret": {
+                "objectName": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS"
+              },
+              "secretKeyRef": "username",
+              "envVarName": "KUMO_POSTGRES_USER"
+            },
+            {
+              "snowflakeSecret": {
+                "objectName": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS"
+              },
+              "secretKeyRef": "password",
+              "envVarName": "KUMO_POSTGRES_PASSWORD"
+            }
+          ]
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "kumo-monitor-tst-ui",
+          "port": 5000,
+          "public": true
+        }
+      ]
+    },
+    "capabilities": {
+      "securityContext": {
+        "executeAsCaller": true
+      }
+    }
+  },
+  "temporaryValidationAttempts": [
+    {
+      "job": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_ENGINE_CHECK_20261130_141047",
+      "status": "FAILED",
+      "removed": true,
+      "reason": "Notification preflight must scope existing rules to the current catalog; MERC LOAD is already unconfigured"
+    },
+    {
+      "job": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_ENGINE_CHECK_20261130_141329",
+      "status": "FAILED",
+      "removed": true,
+      "reason": "Temporary validation job lacked QUERY_WAREHOUSE; recover submitted task by observation only"
+    }
+  ],
+  "dbtProjectFix": {
+    "status": "PATCH_PREPARED_NOT_APPLIED",
+    "project": "KUMO_TST.DBT_APP.KUMO_TST",
+    "sourceWorkspace": "snow://workspace/\"USER$KENNETH.MATTSSON\".PUBLIC.KUMO/versions/live/",
+    "file": "macros/LoadSQL/generateLatestTable.sql",
+    "originalSHA256": "6581fe092fa179aac63ea229a01f43fe0af5486facf99f812e19d2099c1c0764",
+    "fixedSHA256": "3ad5cc234436b8d8033c4de2373752dba99bae2f6c4e22e15cf7a3553bb236b1",
+    "validationQueryId": "01c8c23a-030c-1562-0004-a4f208c30eaa",
+    "error": "dbt1501: tags contain an undefined cadence while parsing EDV__PAAR_PAAR_DAILY.sql",
+    "checks": [
+      {
+        "cadence": "DAILY",
+        "originalParseFailureReproduced": true,
+        "fixedParseTags": [
+          "EDV",
+          "PAAR",
+          "snapshot",
+          "daily"
+        ],
+        "executionSQLAndConfigurationUnchanged": true
+      },
+      {
+        "cadence": "MONTHLY",
+        "originalParseFailureReproduced": true,
+        "fixedParseTags": [
+          "EDV",
+          "PAAR",
+          "snapshot",
+          "monthly"
+        ],
+        "executionSQLAndConfigurationUnchanged": true
+      },
+      {
+        "cadence": "YEARLY",
+        "originalParseFailureReproduced": true,
+        "fixedParseTags": [
+          "EDV",
+          "PAAR",
+          "snapshot",
+          "yearly"
+        ],
+        "executionSQLAndConfigurationUnchanged": true
+      },
+      {
+        "cadence": "HOURLY",
+        "originalParseFailureReproduced": true,
+        "fixedParseTags": [
+          "EDV",
+          "PAAR",
+          "snapshot",
+          "hourly"
+        ],
+        "executionSQLAndConfigurationUnchanged": true
+      }
+    ],
+    "fullProjectRevalidationRequired": true,
+    "liveProjectChanged": false,
+    "sourceWorkspaceChanged": false
+  },
+  "remainingHandover": [
+    "Check staged catalog against current Snowflake configuration and drain old admissions.",
+    "Suspend only the two replaced native weekday schedulers.",
+    "Apply the prepared app specification with execution disabled and verify readiness.",
+    "Enable only the two matching PostgreSQL schedules, preserving their UTC expressions.",
+    "Activate backend execution after confirming a single schedule owner; retain minute maintenance suspension."
+  ]
+}

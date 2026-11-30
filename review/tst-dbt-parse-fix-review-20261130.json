@@ -1,0 +1,59 @@
+{
+  "status": "PATCH_PREPARED_NOT_APPLIED",
+  "project": "KUMO_TST.DBT_APP.KUMO_TST",
+  "sourceWorkspace": "snow://workspace/\"USER$KENNETH.MATTSSON\".PUBLIC.KUMO/versions/live/",
+  "file": "macros/LoadSQL/generateLatestTable.sql",
+  "originalSHA256": "6581fe092fa179aac63ea229a01f43fe0af5486facf99f812e19d2099c1c0764",
+  "fixedSHA256": "3ad5cc234436b8d8033c4de2373752dba99bae2f6c4e22e15cf7a3553bb236b1",
+  "validationQueryId": "01c8c23a-030c-1562-0004-a4f208c30eaa",
+  "error": "dbt1501: tags contain an undefined cadence while parsing EDV__PAAR_PAAR_DAILY.sql",
+  "checks": [
+    {
+      "cadence": "DAILY",
+      "originalParseFailureReproduced": true,
+      "fixedParseTags": [
+        "EDV",
+        "PAAR",
+        "snapshot",
+        "daily"
+      ],
+      "executionSQLAndConfigurationUnchanged": true
+    },
+    {
+      "cadence": "MONTHLY",
+      "originalParseFailureReproduced": true,
+      "fixedParseTags": [
+        "EDV",
+        "PAAR",
+        "snapshot",
+        "monthly"
+      ],
+      "executionSQLAndConfigurationUnchanged": true
+    },
+    {
+      "cadence": "YEARLY",
+      "originalParseFailureReproduced": true,
+      "fixedParseTags": [
+        "EDV",
+        "PAAR",
+        "snapshot",
+        "yearly"
+      ],
+      "executionSQLAndConfigurationUnchanged": true
+    },
+    {
+      "cadence": "HOURLY",
+      "originalParseFailureReproduced": true,
+      "fixedParseTags": [
+        "EDV",
+        "PAAR",
+        "snapshot",
+        "hourly"
+      ],
+      "executionSQLAndConfigurationUnchanged": true
+    }
+  ],
+  "fullProjectRevalidationRequired": true,
+  "liveProjectChanged": false,
+  "sourceWorkspaceChanged": false
+}

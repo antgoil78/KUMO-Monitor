@@ -1,16 +1,19 @@
 # TST / AC preparation
 
 TST is the existing `KUMO_TST` environment. It uses the same maintained backend
-and frontend as DEV. This preparation adds isolated database infrastructure;
-it does not switch the running TST application or its scheduled workflows.
+and frontend as DEV. The preparation stages isolated PostgreSQL configuration and validates the shared
+app image in a temporary SPCS job. The running TST application and its existing
+weekday schedulers retain ownership until the separate controlled cutover.
 
 ## Prepared infrastructure
 
-The PostgreSQL service is RUNNING / READY and the maintained engine schema is
-initialized through version 8. The database contains zero catalogs, runs or
-schedules. The TST app specification and existing task states remain unchanged.
-Both temporary initialization jobs have been removed. See the
-[preparation receipt](../../review/tst-postgres-preparation-20261130.json).
+The PostgreSQL service is RUNNING / READY, with the maintained schema at version 9.
+The staged master retains all 22 TST workflows, 52 jobs and 77 dependency records.
+All 15 imported schedules are paused. The two enabled source weekday schedules
+retain their original UTC expressions for handover. No business workflow plans
+have been admitted in PostgreSQL. See the original
+[infrastructure receipt](../../review/tst-postgres-preparation-20261130.json) and
+the [application staging receipt](../../review/tst-engine-staging-20261130.json).
 
 ## Preflight checks before preparation, 30 November 2026
 
@@ -52,7 +55,7 @@ on the existing shared node; the compute pool is not resized. It installs the
 current backend's SQL migrations in one transaction,
 without importing configuration, executions or schedule intent from DEV.
 
-## Work required before application cutover
+## Shared app preparation
 
 The shared code now supports DEV/TST task namespaces, environment-fenced catalog
 import and paused schedule migration. `migrate_dev_postgres_schedules.py` retains
@@ -88,30 +91,67 @@ python snowflake/spcs/configure_engine.py --env TST \
   --output /tmp/tst-staged-specification.json
 ```
 
-The release sequence below remains required; code availability alone is not a
-completed cutover.
+The candidate is `build-242-1-3a03515959ec`, published automatically after
+[PR #24](https://github.com/antgoil78/KUMO-Monitor/pull/24). Validation passed:
+616 backend tests (two existing expected failures), 50 frontend unit tests,
+the frontend build and 96 browser tests. The staged SPCS app passed readiness,
+Monitor, DAG, configuration and legacy-history checks with execution disabled.
 
-1. Remove DEV-only feature gates in the shared backend and frontend. Bind native
-   task addresses, the command resolver and task-history queries to TST, and add
-   tests proving that TST cannot dispatch, inspect or clean up DEV tasks.
-2. Make catalog import environment-aware. Import the existing TST master once;
-   retain IDs, flags, commands and dependencies. The configuration compile check
-   found no unsupported workflows. Do not copy DEV test workflows or execution
-   state. Import the 15 saved schedules paused for staging while retaining which
-   two source schedules are currently enabled.
-3. Define how existing Snowflake execution history remains accessible after the
-   PostgreSQL Monitor becomes primary. The new History view currently reads
-   PostgreSQL, so an image-only change would hide earlier TST runs from that view.
-4. Preserve TST's failure-email behavior. PostgreSQL completion events currently
-   do not invoke the existing Snowflake notification rules. Notifications need a
-   tested integration before treating this as a feature-equivalent cutover.
-5. Validate a disabled-execution app instance against the prepared database, then
-   perform controlled SQL/DBT tests. Publish app changes through Git and the normal
-   automatic image workflow; use the same image for DEV and TST.
-6. At handover, stop new admissions from the old scheduler, finish active runs,
-   disable only the two replaced Snowflake schedule tasks, enable their matching
-   PostgreSQL schedules once, and preserve their UTC cron expressions. Activate
-   execution only after confirming one scheduler owns each schedule.
+Current notification coverage is 21 configured workflows with valid failure-email
+rules. `MERC LOAD` already has no notification rule; its behavior is preserved.
+Older rules outside the current workflow catalog are not migrated or modified.
+No test emails were sent.
+
+The app and temporary native-worker validation jobs must have
+`QUERY_WAREHOUSE=KUMO_ELT_GEN_1`. The live TST app already has this service property;
+it is preserved separately from the container specification. A temporary check
+without that property could submit its SQL task but could not read TASK_HISTORY.
+The engine fenced the outcome as UNKNOWN instead of replaying it. Recovery uses
+the original submission and task identity, with observation only.
+
+## DBT project preflight: fix required before cutover
+
+The native SQL validation succeeded. It also demonstrated observation-only
+recovery of the original submitted task after the temporary job's missing default
+warehouse was corrected. Both temporary native tasks were cleaned up, and five
+subsequent idle worker checks issued zero native Snowflake calls.
+
+The DBT validation reached `KUMO_TST.DBT_APP.KUMO_TST` and correctly recorded
+FAILED when `dbt parse` failed. Its existing `generateLatestTable.sql` macro sets
+`cadence` inside `if isExecuting()`, then uses it outside that guard in
+`tags = dbtTagArray + ['snapshot', cadence]`. During parsing the cadence is
+undefined, so dbt 2.0.0 rejects the tags for `EDV__PAAR_PAAR_DAILY.sql`.
+The detailed error is in query `01c8c23a-030c-1562-0004-a4f208c30eaa`.
+
+A [proposed one-line relocation](../../review/tst-dbt-generateLatestTable-parse-fix.patch)
+is prepared for the DBT owner. Local Jinja checks reproduced the failure, validated
+parse tags for daily/monthly/yearly/hourly cadences, and compared unchanged rendered
+execution SQL/configuration with mocked metadata. These checks do not replace a
+full project parse after deployment. See the
+[patch review](../../review/tst-dbt-parse-fix-review-20261130.json).
+
+The authoritative project source currently points to Kenneth Mattsson's Snowflake
+workspace, outside this repository. The workspace and deployed DBT project have
+not been modified. Applying this separate source change requires the user's scope
+decision; TST cutover remains pending this fix and full project revalidation.
+
+## Remaining controlled cutover
+
+1. Compare the staged configuration with current Snowflake configuration again,
+   resolving any edits since staging. Confirm the image, digest, PostgreSQL DNS,
+   service owner, secret and QUERY_WAREHOUSE against the staging receipt.
+2. Stop old admissions and drain active/queued old-engine runs. Keep minute
+   maintenance and the old master dispatcher suspended.
+3. Suspend only the two native weekday schedulers being replaced. Apply the
+   prepared app specification with backend execution disabled; verify readiness.
+4. Enable only the matching PostgreSQL schedules for LOAD RAW DAILY at
+   `0 6 * * 1-5 UTC` and MAINTENANCE - CLEANUP at `0 14 * * 1-5 UTC`. All other
+   imported schedules remain paused. Avoid a scheduled fire during handover and
+   verify that exactly one scheduler owns each schedule.
+5. Activate backend execution, verify the app and schedule next-fire times, then
+   observe the first scheduled executions. A rollback must first pause PostgreSQL
+   schedules and drain its work before restoring the old app and its two native
+   schedulers. The PostgreSQL service and volume are retained throughout.
 
 Do not run `deploy_tst_orchestration.py --apply` for this rollout: it is the older
 Snowflake queue-engine cutover and resumes minute maintenance. The new backend

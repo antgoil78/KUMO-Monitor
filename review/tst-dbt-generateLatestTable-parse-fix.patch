@@ -1,0 +1,19 @@
+--- a/macros/LoadSQL/generateLatestTable.sql
++++ b/macros/LoadSQL/generateLatestTable.sql
+@@ -16,6 +16,8 @@
+             ,nls = 0 )
+     -%}
+ 
++    {%- set cadence = decodedName["cadence"]|lower -%}
++
+     {% if isExecuting() %}
+ 
+         {%- set ensemble = getEnsemble(
+@@ -28,7 +30,6 @@
+             {%- endif -%}
+         {%- endfor -%}
+ 
+-        {%- set cadence = decodedName["cadence"]|lower -%}
+ 
+         {%- if cadence == 'yearly' -%}
+             {%- set overlapUnit = 'year' -%}
