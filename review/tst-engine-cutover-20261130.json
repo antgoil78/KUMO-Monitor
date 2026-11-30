@@ -1,0 +1,392 @@
+{
+  "status": "DEPLOYED_AND_VERIFIED",
+  "environment": "TST",
+  "deployedAt": "2026-11-30T15:43:08.460745+00:00",
+  "service": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-242-1-3a03515959ec",
+  "digest": "sha256:0395fdf82986b5bcb437e9363e2ca5c968bdda415dfcc8d7e8c019f856c394f2",
+  "sourceCommit": "3a03515959ec92e88030899fae813823a780b9a8",
+  "publishedBuild": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46435643801",
+  "sourcePullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/24",
+  "specificationDigest": "e0523d2b1084b1180e14b128e8265c101cecd4783388da6a73f0d81a393d8347",
+  "endpoints": [
+    {
+      "name": "kumo-monitor-tst-ui",
+      "port": 5000,
+      "port_range": null,
+      "protocol": "HTTP",
+      "is_public": "true",
+      "ingress_url": "aoztue-vymkbmw-ov24823.snowflakecomputing.app"
+    }
+  ],
+  "checks": {
+    "preflight": {
+      "result": {
+        "ok": true,
+        "action": "preflight",
+        "catalogRevision": 1,
+        "workflows": 22,
+        "jobs": 52,
+        "catalogMatchesSnowflake": true,
+        "catalogHash": "e44cea4e14a1a6b2e0f499f59548f501940fbd46434ff3c077f4aa5b7c187e10",
+        "allPostgresSchedulesPaused": true,
+        "oldEngineIdle": true
+      },
+      "validationQueryId": "01c8c289-010c-15c4-0004-a4f208c406a6",
+      "temporaryJobRemoved": true
+    },
+    "disabled": {
+      "result": {
+        "ok": true,
+        "action": "disabled",
+        "catalogRevision": 1,
+        "workflows": 22,
+        "jobs": 52,
+        "image": "build-242-1-3a03515959ec",
+        "readiness": {
+          "checks": {
+            "configuration": true,
+            "database": true,
+            "scheduler": true,
+            "schema": true,
+            "worker": true
+          },
+          "ok": true,
+          "source": "POSTGRES"
+        },
+        "source": "POSTGRES",
+        "runsEnabled": false,
+        "scheduler": {
+          "lastSeen": "2026-11-30T15:39:59.837479+00:00",
+          "liveWorkers": 0,
+          "overdueSchedules": 0,
+          "state": "EXECUTION_DISABLED"
+        },
+        "legacyMutationFenced": true,
+        "idleSnowflakeCachesDisabled": true,
+        "frontendServed": true,
+        "configurationStore": "POSTGRES",
+        "enabledSchedules": [],
+        "pausedCount": 15
+      },
+      "validationQueryId": "01c8c28b-010c-1562-0004-a4f208c3f96e",
+      "temporaryJobRemoved": true
+    },
+    "activate-schedules": {
+      "result": {
+        "ok": true,
+        "action": "activate-schedules",
+        "catalogRevision": 1,
+        "workflows": 22,
+        "jobs": 52,
+        "enabledSchedules": [
+          {
+            "id": "2ae9228f-4f98-5cfe-aa44-cb2f31bb4442",
+            "workflowId": "1a080d0d-2f09-5d09-90e5-ac6e3b0eda59",
+            "name": "MAINTENANCE - CLEANUP schedule",
+            "cron": "0 14 * * 1-5",
+            "timezone": "UTC",
+            "nextFireAt": "2026-12-01 14:00:00+00:00"
+          },
+          {
+            "id": "8e4a3dbc-7ce8-59ce-9ecf-210513721fae",
+            "workflowId": "7bd217dc-319c-5ee6-833d-cebe361cb26e",
+            "name": "LOAD RAW DAILY schedule",
+            "cron": "0 6 * * 1-5",
+            "timezone": "UTC",
+            "nextFireAt": "2026-12-01 06:00:00+00:00"
+          }
+        ],
+        "pausedCount": 13
+      },
+      "validationQueryId": "01c8c28c-010c-15c4-0004-a4f208c40936",
+      "temporaryJobRemoved": true
+    },
+    "enabled": {
+      "result": {
+        "ok": true,
+        "action": "enabled",
+        "catalogRevision": 1,
+        "workflows": 22,
+        "jobs": 52,
+        "image": "build-242-1-3a03515959ec",
+        "readiness": {
+          "checks": {
+            "configuration": true,
+            "database": true,
+            "scheduler": true,
+            "schema": true,
+            "worker": true
+          },
+          "ok": true,
+          "source": "POSTGRES"
+        },
+        "source": "POSTGRES",
+        "runsEnabled": true,
+        "scheduler": {
+          "lastSeen": "2026-11-30T15:42:24.612356+00:00",
+          "liveWorkers": 1,
+          "overdueSchedules": 0,
+          "state": "HEALTHY"
+        },
+        "legacyMutationFenced": true,
+        "idleSnowflakeCachesDisabled": true,
+        "frontendServed": true,
+        "configurationStore": "POSTGRES",
+        "enabledSchedules": [
+          {
+            "id": "2ae9228f-4f98-5cfe-aa44-cb2f31bb4442",
+            "name": "MAINTENANCE - CLEANUP schedule",
+            "workflowId": "1a080d0d-2f09-5d09-90e5-ac6e3b0eda59",
+            "cron": "0 14 * * 1-5",
+            "timezone": "UTC",
+            "nextFireAt": "2026-12-01T14:00:00+00:00"
+          },
+          {
+            "id": "8e4a3dbc-7ce8-59ce-9ecf-210513721fae",
+            "name": "LOAD RAW DAILY schedule",
+            "workflowId": "7bd217dc-319c-5ee6-833d-cebe361cb26e",
+            "cron": "0 6 * * 1-5",
+            "timezone": "UTC",
+            "nextFireAt": "2026-12-01T06:00:00+00:00"
+          }
+        ],
+        "pausedCount": 13,
+        "liveWorkerValidation": {
+          "runId": "1065c38a-629e-4bd8-9d04-038e6ab9f956",
+          "status": "SUCCESS",
+          "jobs": [
+            {
+              "status": "SUCCESS",
+              "cleanup": "DONE",
+              "task": "KUMO_TST.MONITOR_APP.TMP_PG_ORCH_E94E3AB397594C6AB06D462C22CFF22F",
+              "queryId": "01c8c28e-010c-15c4-0004-a4f208c409de"
+            }
+          ]
+        }
+      },
+      "validationQueryId": "01c8c28e-010c-15c4-0004-a4f208c409b6",
+      "temporaryJobRemoved": true
+    }
+  },
+  "actions": [
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:38:00.436148+00:00",
+      "statement": "ALTER TASK KUMO_TST.MONITOR_APP.TASK_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_SCHEDULER SUSPEND"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:38:00.637873+00:00",
+      "queryId": "01c8c28a-010c-1562-0004-a4f208c3f846",
+      "statement": "ALTER TASK KUMO_TST.MONITOR_APP.TASK_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_SCHEDULER SUSPEND"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:38:00.813478+00:00",
+      "statement": "ALTER TASK KUMO_TST.MONITOR_APP.TASK_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_SCHEDULER SUSPEND"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:38:01.006482+00:00",
+      "queryId": "01c8c28a-010c-1562-0004-a4f208c3f84e",
+      "statement": "ALTER TASK KUMO_TST.MONITOR_APP.TASK_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_SCHEDULER SUSPEND"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:38:01.007443+00:00",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE SET AUTO_RESUME=FALSE"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:38:01.355201+00:00",
+      "queryId": "01c8c28a-010c-15c4-0004-a4f208c407d2",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE SET AUTO_RESUME=FALSE"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:38:01.356164+00:00",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE SUSPEND"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:38:01.851651+00:00",
+      "queryId": "01c8c28a-010c-0ef6-0004-a4f208c41b12",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE SUSPEND"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:39:33.542222+00:00",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION %s"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:39:35.155185+00:00",
+      "queryId": "01c8c28b-010c-1562-0004-a4f208c3f952",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION %s"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:39:35.156157+00:00",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE RESUME"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:39:36.771286+00:00",
+      "queryId": "01c8c28b-010c-0ef6-0004-a4f208c41c36",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE RESUME"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:41:12.151869+00:00",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION %s"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:41:13.962613+00:00",
+      "queryId": "01c8c28d-010c-1562-0004-a4f208c3f9d2",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION %s"
+    },
+    {
+      "action": "INTENT",
+      "at": "2026-11-30T15:41:13.963709+00:00",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE SET AUTO_RESUME=TRUE"
+    },
+    {
+      "action": "APPLIED",
+      "at": "2026-11-30T15:41:14.180696+00:00",
+      "queryId": "01c8c28d-010c-0ef6-0004-a4f208c41c9a",
+      "statement": "ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE SET AUTO_RESUME=TRUE"
+    }
+  ],
+  "activeSpecification": {
+    "spec": {
+      "containers": [
+        {
+          "name": "monitor",
+          "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-242-1-3a03515959ec",
+          "sha256": "@sha256:0395fdf82986b5bcb437e9363e2ca5c968bdda415dfcc8d7e8c019f856c394f2",
+          "env": {
+            "KUMO_ENVIRONMENT_TABLE": "KUMO_TST.MONITOR_META.APPLICATION_PARAMETERS",
+            "KUMO_ENV": "TST",
+            "KUMO_DEPLOYMENT_ENV": "TEST",
+            "SNOWFLAKE_WAREHOUSE": "KUMO_ELT_GEN_1",
+            "KUMO_TASK_WAREHOUSE": "KUMO_ELT_GEN_1",
+            "KUMO_LIM_ROLE": "KUMO_ADMIN",
+            "KUMO_AUTO_RESUME_TASKS": "false",
+            "SNOWFLAKE_STATEMENT_TIMEOUT_SECONDS": "7200",
+            "SNOWFLAKE_NETWORK_TIMEOUT_SECONDS": "7200",
+            "KUMO_ORCHESTRATION_RUNS_ENABLED": "true",
+            "KUMO_TASK_PROTOTYPE_ENABLED": "true",
+            "KUMO_POSTGRES_ENGINE_PRIMARY": "true",
+            "KUMO_TASK_ENGINE_RUNTIME_ENABLED": "true",
+            "KUMO_PG_BUSINESS_JOBS_ENABLED": "true",
+            "KUMO_TASK_ENGINE_WORKER_ENABLED": "true",
+            "KUMO_PG_NOTIFICATIONS_ENABLED": "true",
+            "KUMO_POSTGRES_HOST": "kumo-monitor-postgres-service.my3v.svc.spcs.internal",
+            "KUMO_POSTGRES_DATABASE": "kumo_engine_tst",
+            "KUMO_PG_TASK_NAMESPACE": "KUMO_TST.MONITOR_APP",
+            "KUMO_PG_TASK_ROLE": "KUMO_ADMIN",
+            "KUMO_PG_TASK_WAREHOUSE": "KUMO_ELT_GEN_1"
+          },
+          "readinessProbe": {
+            "port": 5000,
+            "path": "/api/orchestration/task-engine/ready"
+          },
+          "resources": {
+            "limits": {
+              "memory": "6Gi",
+              "cpu": "1"
+            },
+            "requests": {
+              "memory": "0.5Gi",
+              "cpu": "0.25"
+            }
+          },
+          "secrets": [
+            {
+              "snowflakeSecret": {
+                "objectName": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS"
+              },
+              "secretKeyRef": "username",
+              "envVarName": "KUMO_POSTGRES_USER"
+            },
+            {
+              "snowflakeSecret": {
+                "objectName": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_CREDENTIALS"
+              },
+              "secretKeyRef": "password",
+              "envVarName": "KUMO_POSTGRES_PASSWORD"
+            }
+          ]
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "kumo-monitor-tst-ui",
+          "port": 5000,
+          "public": true
+        }
+      ]
+    },
+    "capabilities": {
+      "securityContext": {
+        "executeAsCaller": true
+      }
+    }
+  },
+  "nativeWeekdaySchedulers": "SUSPENDED; replaced by the two corresponding PostgreSQL schedules",
+  "minuteMaintenance": "SUSPENDED",
+  "masterDispatcher": "SUSPENDED",
+  "postgres": {
+    "database": "kumo_engine_tst",
+    "service": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_POSTGRES_SERVICE",
+    "schemaVersion": 9,
+    "serviceAndPersistentVolumePreserved": true
+  },
+  "catalog": {
+    "workflows": 22,
+    "jobs": 52,
+    "dependencyRecords": 77,
+    "revision": 1,
+    "configurationMatchesSnowflakeBeforeHandover": true
+  },
+  "warningPropagation": {
+    "deferredByUser": true,
+    "currentBehavior": "Native task success is recorded as SUCCESS even when DBT reports warnings.",
+    "followUp": "Propagate DBT warning outcomes through jobs, workflow aggregation and dependency rules."
+  },
+  "dbtParseIssue": {
+    "scope": "Standalone dbt parse fails; configured PAAR build through the new engine succeeded.",
+    "patchLeftForDbtOwner": true,
+    "dbtRepositoriesWorkspacesAndProjectDefinitionsChanged": false
+  },
+  "notificationTestMessagesSent": 0,
+  "devChanged": false,
+  "firstScheduledExecutionsObserved": false,
+  "nextScheduledExecutions": [
+    {
+      "id": "2ae9228f-4f98-5cfe-aa44-cb2f31bb4442",
+      "name": "MAINTENANCE - CLEANUP schedule",
+      "workflowId": "1a080d0d-2f09-5d09-90e5-ac6e3b0eda59",
+      "cron": "0 14 * * 1-5",
+      "timezone": "UTC",
+      "nextFireAt": "2026-12-01T14:00:00+00:00"
+    },
+    {
+      "id": "8e4a3dbc-7ce8-59ce-9ecf-210513721fae",
+      "name": "LOAD RAW DAILY schedule",
+      "workflowId": "7bd217dc-319c-5ee6-833d-cebe361cb26e",
+      "cron": "0 6 * * 1-5",
+      "timezone": "UTC",
+      "nextFireAt": "2026-12-01T06:00:00+00:00"
+    }
+  ],
+  "rollback": [
+    "Pause PostgreSQL schedules and close backend admissions.",
+    "Drain or reconcile active PostgreSQL/native attempts before restoring the old app; never replay ambiguous submissions.",
+    "Restore the prior recorded app specification after work has drained, with the same service endpoint and QUERY_WAREHOUSE.",
+    "Resume only the two replaced native weekday schedulers after PostgreSQL scheduling has stopped.",
+    "Keep minute maintenance and the master dispatcher suspended; preserve PostgreSQL service, database, history and volume."
+  ]
+}

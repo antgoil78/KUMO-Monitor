@@ -1,5 +1,5 @@
 {
-  "status": "PREPARATION_DBT_WARNING_PROPAGATION_REQUIRED",
+  "status": "SUPERSEDED_BY_VERIFIED_TST_CUTOVER",
   "environment": "TST",
   "verifiedAt": "2026-11-30T15:32:34.895272+00:00",
   "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/24",
@@ -273,14 +273,7 @@
     "blocksAllDbtBuilds": false,
     "confirmedFailureScope": "Standalone dbt parse; 33 existing builds and the representative new-engine PAAR build succeeded with dbt 2.0.0."
   },
-  "remainingHandover": [
-    "Implement and test propagation of DBT warnings through native job completion, workflow aggregation and dependency gates; publish and validate the corrected candidate.",
-    "Check staged catalog against current Snowflake configuration and drain old admissions.",
-    "Suspend only the two replaced native weekday schedulers.",
-    "Apply the prepared app specification with execution disabled and verify readiness.",
-    "Enable only the two matching PostgreSQL schedules, preserving their UTC expressions.",
-    "Activate backend execution after confirming a single schedule owner; retain minute maintenance suspension."
-  ],
+  "remainingHandover": [],
   "representativeDbtBuild": {
     "job": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_DBT_BUILD_CHECK_20261130_152926",
     "phase": "REPRESENTATIVE_DBT_BUILD_VERIFIED",
@@ -356,5 +349,7 @@
       "impact": "Native SUCCEEDED currently masks DBT warnings; warning-sensitive workflow dependency gates need outcome propagation before cutover."
     },
     "scope": "One standalone configured PAAR build, including business model changes and DBT hooks; no workflow cascade or notification admission."
-  }
+  },
+  "cutoverReceipt": "tst-engine-cutover-20261130.json",
+  "warningPropagationDeferredByUser": true
 }

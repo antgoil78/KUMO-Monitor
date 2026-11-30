@@ -1,17 +1,24 @@
 # TST / AC preparation
 
 TST is the existing `KUMO_TST` environment. It uses the same maintained backend
-and frontend as DEV. The preparation stages isolated PostgreSQL configuration and validates the shared
-app image in a temporary SPCS job. The running TST application and its existing
-weekday schedulers retain ownership until the separate controlled cutover.
+and frontend as DEV. The PostgreSQL engine handover completed on 30 November
+2026 at 16:43 Stockholm time using the published shared image
+`build-242-1-3a03515959ec`. The app is RUNNING / READY, execution is enabled,
+and the backend scheduler is HEALTHY. See the
+[cutover receipt](../../review/tst-engine-cutover-20261130.json).
+DBT warning propagation is explicitly deferred by the user;
+it is not a gate for this rollout. The standalone parse patch remains with the
+owner of the separate DBT repository.
 
 ## Prepared infrastructure
 
 The PostgreSQL service is RUNNING / READY, with the maintained schema at version 9.
 The staged master retains all 22 TST workflows, 52 jobs and 77 dependency records.
-All 15 imported schedules are paused. The two enabled source weekday schedules
-retain their original UTC expressions for handover. No business workflow plans
-have been admitted in PostgreSQL. See the original
+The two weekday schedules are enabled in PostgreSQL with their original UTC
+expressions; the other 13 imported schedules remain paused. Their replaced
+native Snowflake schedulers are suspended. No business workflow plans were
+admitted as part of the handover; the controlled SQL and PAAR build checks are
+standalone execution records. See the original
 [infrastructure receipt](../../review/tst-postgres-preparation-20261130.json) and
 the [application staging receipt](../../review/tst-engine-staging-20261130.json).
 
@@ -170,29 +177,47 @@ to `SUCCESS` without consuming DBT warning results. Therefore this run's
 PostgreSQL outcome is `SUCCESS` even though DBT reported two test warnings.
 Warning-sensitive parent rules cannot yet distinguish that outcome. The
 worker, persisted terminal outcomes, workflow aggregation and dependency gates
-need warning propagation and focused validation before the controlled cutover.
-This is a Monitor issue, separate from the owner's standalone parse patch.
+need warning propagation and focused validation in a future change. The user
+explicitly deferred this Monitor fix and requested that cutover proceed. This
+is separate from the owner's standalone parse patch, which remains unapplied.
 
-## Remaining controlled cutover
+## Controlled handover and rollback
 
-1. Preserve DBT warning outcomes through job and workflow completion and verify
-   success/warning/error dependency rules. Publish the tested shared app through
-   the normal Git release workflow and validate the resulting candidate.
-2. Compare the staged configuration with current Snowflake configuration again,
-   resolving any edits since staging. Confirm the image, digest, PostgreSQL DNS,
-   service owner, secret and QUERY_WAREHOUSE against the staging receipt.
-3. Stop old admissions and drain active/queued old-engine runs. Keep minute
-   maintenance and the old master dispatcher suspended.
-4. Suspend only the two native weekday schedulers being replaced. Apply the
-   prepared app specification with backend execution disabled; verify readiness.
-5. Enable only the matching PostgreSQL schedules for LOAD RAW DAILY at
+1. Confirm the staged configuration matches current Snowflake configuration
+   without reimporting or replacing the PostgreSQL master. Confirm the tested
+   image/digest, private PostgreSQL DNS, owner, secret and QUERY_WAREHOUSE.
+2. Suspend the two native weekday schedulers, turn off app auto-resume and suspend
+   the old app to close admissions. Verify that the old execution queue is idle.
+   Keep minute maintenance and the old master dispatcher suspended throughout.
+3. Apply the prepared app specification with backend execution disabled, resume
+   the app and verify readiness, Monitor, DAG, configuration, History, frontend
+   serving and the rejection of legacy orchestration mutations.
+4. Enable only the matching PostgreSQL schedules for LOAD RAW DAILY at
    `0 6 * * 1-5 UTC` and MAINTENANCE - CLEANUP at `0 14 * * 1-5 UTC`. All other
    imported schedules remain paused. Avoid a scheduled fire during handover and
    verify that exactly one scheduler owns each schedule.
-6. Activate backend execution, verify the app and schedule next-fire times, then
-   observe the first scheduled executions. A rollback must first pause PostgreSQL
-   schedules and drain its work before restoring the old app and its two native
-   schedulers. The PostgreSQL service and volume are retained throughout.
+5. Activate backend execution and restore app auto-resume. Verify the worker and
+   scheduler, original endpoint, pinned image and service settings. A standalone
+   `SELECT` validates execution and cleanup by the actual deployed app worker.
+
+All five handover steps completed. The public endpoint remains
+`https://aoztue-vymkbmw-ov24823.snowflakecomputing.app`. The live worker's SQL
+check (`1065c38a-629e-4bd8-9d04-038e6ab9f956`) finished SUCCESS with native
+cleanup DONE. All four temporary handover job services were removed. Endpoint,
+owner, caller rights, compute pool, QUERY_WAREHOUSE, instance counts and resource
+limits were preserved; the app CPU request is 0.25 as prepared. PostgreSQL service
+and storage were preserved. DEV and all DBT source/project definitions were
+unchanged, and no notification test emails were sent.
+
+The next weekday fires are 1 December 2026 at 06:00 UTC (07:00 Stockholm) and
+14:00 UTC (15:00 Stockholm). These future scheduled business runs have not yet
+been observed as part of the deployment checks.
+
+A rollback must first pause PostgreSQL schedules, close admissions and drain
+its native work before restoring the previous app specification and its two
+native weekday schedulers. Restore only those two source schedules, retaining
+minute-maintenance/master-dispatcher suspension. The PostgreSQL service,
+database, engine history and persistent volume are retained throughout.
 
 Do not run `deploy_tst_orchestration.py --apply` for this rollout: it is the older
 Snowflake queue-engine cutover and resumes minute maintenance. The new backend
