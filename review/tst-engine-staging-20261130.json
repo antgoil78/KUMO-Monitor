@@ -1,7 +1,7 @@
 {
-  "status": "PREPARATION_DBT_PROJECT_FIX_REQUIRED",
+  "status": "PREPARATION_DBT_WARNING_PROPAGATION_REQUIRED",
   "environment": "TST",
-  "verifiedAt": "2026-11-30T14:24:18.788947+00:00",
+  "verifiedAt": "2026-11-30T15:32:34.895272+00:00",
   "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/24",
   "sourceCommit": "3a03515959ec92e88030899fae813823a780b9a8",
   "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-242-1-3a03515959ec",
@@ -268,13 +268,93 @@
     ],
     "fullProjectRevalidationRequired": true,
     "liveProjectChanged": false,
-    "sourceWorkspaceChanged": false
+    "sourceWorkspaceChanged": false,
+    "ownerDecision": "Leave patch for DBT owner in the separate DBT repository; no repository, workspace or deployed project changes authorized or made.",
+    "blocksAllDbtBuilds": false,
+    "confirmedFailureScope": "Standalone dbt parse; 33 existing builds and the representative new-engine PAAR build succeeded with dbt 2.0.0."
   },
   "remainingHandover": [
+    "Implement and test propagation of DBT warnings through native job completion, workflow aggregation and dependency gates; publish and validate the corrected candidate.",
     "Check staged catalog against current Snowflake configuration and drain old admissions.",
     "Suspend only the two replaced native weekday schedulers.",
     "Apply the prepared app specification with execution disabled and verify readiness.",
     "Enable only the two matching PostgreSQL schedules, preserving their UTC expressions.",
     "Activate backend execution after confirming a single schedule owner; retain minute maintenance suspension."
-  ]
+  ],
+  "representativeDbtBuild": {
+    "job": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_DBT_BUILD_CHECK_20261130_152926",
+    "phase": "REPRESENTATIVE_DBT_BUILD_VERIFIED",
+    "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-242-1-3a03515959ec",
+    "digest": "sha256:0395fdf82986b5bcb437e9363e2ca5c968bdda415dfcc8d7e8c019f856c394f2",
+    "startedAt": "2026-11-30T15:29:26.158832+00:00",
+    "queryId": "01c8c281-010c-0ef6-0004-a4f208c3e6de",
+    "admission": {
+      "runId": "4c6ad7c5-2b61-4eda-9784-070db26ea7c9",
+      "jobName": "PAAR EDV",
+      "command": {
+        "workflowType": "DBT",
+        "dbtCommand": "dbt build -s models/data/EDV/PAAR",
+        "dbtProjectFqn": "[DATABASE].[DBT_SCHEMA].[DBT_PROJECT]",
+        "dbtTarget": "[DBT_TARGET]"
+      }
+    },
+    "serviceStatus": "DONE",
+    "result": {
+      "ok": true,
+      "runId": "4c6ad7c5-2b61-4eda-9784-070db26ea7c9",
+      "status": "SUCCESS",
+      "jobId": "bb4c2579-ea9b-5270-a4b6-8885557c5802",
+      "jobName": "PAAR EDV",
+      "command": {
+        "workflowType": "DBT",
+        "dbtCommand": "dbt build -s models/data/EDV/PAAR",
+        "dbtProjectFqn": "[DATABASE].[DBT_SCHEMA].[DBT_PROJECT]",
+        "dbtTarget": "[DBT_TARGET]"
+      },
+      "nativeCalls": 23,
+      "idleNativeCalls": 0,
+      "allPostgresSchedulesPaused": true,
+      "businessWorkflowPlansAdmitted": 0,
+      "notificationTestMessagesSent": 0,
+      "eventKinds": [
+        "ADMITTED",
+        "ATTEMPT_STATE",
+        "ATTEMPT_STATE",
+        "ATTEMPT_STATE",
+        "ATTEMPT_STATE",
+        "FINISHED"
+      ],
+      "jobs": [
+        {
+          "status": "SUCCESS",
+          "cleanup": "DONE",
+          "task": "KUMO_TST.MONITOR_APP.TMP_PG_ORCH_56776356A6F944059F686E1675CBC11A",
+          "queryId": "01c8c281-010c-0ef6-0004-a4f208c3e732",
+          "error": null
+        }
+      ]
+    },
+    "removed": true,
+    "liveAppUnchanged": true,
+    "postgresServiceUnchanged": true,
+    "nativeSchedulesUnchanged": true,
+    "finishedAt": "2026-11-30T15:32:34.895272+00:00",
+    "dbtQueryId": "01c8c281-010c-0ef6-0004-a4f208c3e74a",
+    "dbtSummary": {
+      "models": 37,
+      "tests": 26,
+      "hooks": 2,
+      "success": 63,
+      "warnings": 2,
+      "duration": "1m 53s",
+      "dailySnapshotSucceeded": true
+    },
+    "finding": {
+      "engineRecordedOutcome": "SUCCESS",
+      "expectedBusinessOutcome": "WARNING",
+      "warningPropagationVerified": false,
+      "impact": "Native SUCCEEDED currently masks DBT warnings; warning-sensitive workflow dependency gates need outcome propagation before cutover."
+    },
+    "scope": "One standalone configured PAAR build, including business model changes and DBT hooks; no workflow cascade or notification admission."
+  }
 }

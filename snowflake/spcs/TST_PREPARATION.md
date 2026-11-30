@@ -109,7 +109,7 @@ without that property could submit its SQL task but could not read TASK_HISTORY.
 The engine fenced the outcome as UNKNOWN instead of replaying it. Recovery uses
 the original submission and task identity, with observation only.
 
-## DBT project preflight: fix required before cutover
+## DBT project preflight: standalone parse differs from build
 
 The native SQL validation succeeded. It also demonstrated observation-only
 recovery of the original submitted task after the temporary job's missing default
@@ -121,7 +121,18 @@ FAILED when `dbt parse` failed. Its existing `generateLatestTable.sql` macro set
 `cadence` inside `if isExecuting()`, then uses it outside that guard in
 `tags = dbtTagArray + ['snapshot', cadence]`. During parsing the cadence is
 undefined, so dbt 2.0.0 rejects the tags for `EDV__PAAR_PAAR_DAILY.sql`.
+The project's helper returns `execute and flags.WHICH in ["build", "run", "test",
+"seed", "snapshot", "run-operation"]`, explicitly excluding `parse`.
 The detailed error is in query `01c8c23a-030c-1562-0004-a4f208c30eaa`.
+
+This standalone parse failure does not establish that configured builds fail.
+On 30 November, the same deployed TST project and dbt 2.0.0 successfully ran
+33 configured builds. The PAAR build at 07:18–07:20 Stockholm time successfully
+rendered and executed `EDV__PAAR_PAAR_DAILY` (query
+`01c8c05a-030c-1532-0004-a4f208bfc3ca`). The earlier assertion that all DBT
+execution was blocked pending the patch was too broad. New-engine validation
+must exercise a representative configured build rather than use standalone
+`dbt parse` as a substitute for business execution.
 
 A [proposed one-line relocation](../../review/tst-dbt-generateLatestTable-parse-fix.patch)
 is prepared for the DBT owner. Local Jinja checks reproduced the failure, validated
@@ -130,25 +141,55 @@ execution SQL/configuration with mocked metadata. These checks do not replace a
 full project parse after deployment. See the
 [patch review](../../review/tst-dbt-parse-fix-review-20261130.json).
 
-The authoritative project source currently points to Kenneth Mattsson's Snowflake
-workspace, outside this repository. The workspace and deployed DBT project have
-not been modified. Applying this separate source change requires the user's scope
-decision; TST cutover remains pending this fix and full project revalidation.
+The user confirmed that DBT source lives in a separate Git repository. Snowflake
+records Kenneth Mattsson's workspace as the last deployment source; Monitor
+executes the deployed DBT project object, not that workspace. The DBT repository,
+workspace and deployed DEV/TST DBT projects have not been modified. The user
+chose to leave this proposed fix to the DBT owner, who should review it in that
+repository and deploy through the DBT release process. The parse issue remains
+an open, command-specific finding; successful representative execution and the
+remaining controlled handover determine Monitor cutover readiness.
+
+### Representative build through the new engine
+
+The configured `PAAR EDV` command, `dbt build -s models/data/EDV/PAAR`, completed
+through the candidate SPCS image and new PostgreSQL/native-task worker on
+30 November, 16:29–16:32 Stockholm time. Run
+`4c6ad7c5-2b61-4eda-9784-070db26ea7c9` used the TST resolver, project and target.
+DBT processed 37 models, 26 tests and two hooks, including successful execution
+of `EDV__PAAR_PAAR_DAILY`. Its summary was 63 successes and two test warnings.
+The temporary native task was cleaned up, the validation job service was
+removed, and five subsequent idle checks made zero native Snowflake calls.
+The live app, native schedules, PostgreSQL service and persistent volume were
+unchanged. All 15 PostgreSQL schedules remain paused. No business workflow plan
+or notification email was submitted. The standalone validation intentionally
+executed the configured PAAR business models and their DBT hooks.
+
+This check exposed a Monitor outcome gap: the worker maps native `SUCCEEDED`
+to `SUCCESS` without consuming DBT warning results. Therefore this run's
+PostgreSQL outcome is `SUCCESS` even though DBT reported two test warnings.
+Warning-sensitive parent rules cannot yet distinguish that outcome. The
+worker, persisted terminal outcomes, workflow aggregation and dependency gates
+need warning propagation and focused validation before the controlled cutover.
+This is a Monitor issue, separate from the owner's standalone parse patch.
 
 ## Remaining controlled cutover
 
-1. Compare the staged configuration with current Snowflake configuration again,
+1. Preserve DBT warning outcomes through job and workflow completion and verify
+   success/warning/error dependency rules. Publish the tested shared app through
+   the normal Git release workflow and validate the resulting candidate.
+2. Compare the staged configuration with current Snowflake configuration again,
    resolving any edits since staging. Confirm the image, digest, PostgreSQL DNS,
    service owner, secret and QUERY_WAREHOUSE against the staging receipt.
-2. Stop old admissions and drain active/queued old-engine runs. Keep minute
+3. Stop old admissions and drain active/queued old-engine runs. Keep minute
    maintenance and the old master dispatcher suspended.
-3. Suspend only the two native weekday schedulers being replaced. Apply the
+4. Suspend only the two native weekday schedulers being replaced. Apply the
    prepared app specification with backend execution disabled; verify readiness.
-4. Enable only the matching PostgreSQL schedules for LOAD RAW DAILY at
+5. Enable only the matching PostgreSQL schedules for LOAD RAW DAILY at
    `0 6 * * 1-5 UTC` and MAINTENANCE - CLEANUP at `0 14 * * 1-5 UTC`. All other
    imported schedules remain paused. Avoid a scheduled fire during handover and
    verify that exactly one scheduler owns each schedule.
-5. Activate backend execution, verify the app and schedule next-fire times, then
+6. Activate backend execution, verify the app and schedule next-fire times, then
    observe the first scheduled executions. A rollback must first pause PostgreSQL
    schedules and drain its work before restoring the old app and its two native
    schedulers. The PostgreSQL service and volume are retained throughout.
