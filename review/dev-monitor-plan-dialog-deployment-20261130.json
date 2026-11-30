@@ -1,0 +1,74 @@
+{
+  "environment": "DEV",
+  "service": "KUMO_DEV.MONITOR_APP.KUMO_MONITOR_SERVICE",
+  "status": "VERIFIED",
+  "appliedAt": "2026-11-30T13:30:27.092733+00:00",
+  "verifiedAt": "2026-11-30T13:32:38.650537+00:00",
+  "sourceCommit": "cdfee5f4ad05dba98576f09e31d48a7e94b0ffb3",
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/22",
+  "build": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46428683389",
+  "endpoint": "https://mnztue-vymkbmw-ov24823.snowflakecomputing.app",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-238-1-cdfee5f4ad05",
+  "digest": "sha256:394ff91e3c64ba81dd7f61cf8961baa3ab95f31614ac4d2799dd3bff3d39fb9f",
+  "previousImage": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-236-1-7d5b11f8d95b",
+  "previousDigest": "@sha256:2566b0a7af13d170d12b02ebe352b2d5378180696438dd73fc9454666af6fb64",
+  "promotionQueryId": "01c8c20a-030c-15c4-0004-a4f208c2f3fe",
+  "validation": {
+    "backendTests": 603,
+    "expectedFailures": 2,
+    "frontendUnitTests": 50,
+    "browserTests": 95,
+    "ci": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46427839720"
+  },
+  "serviceContainers": [
+    {
+      "database_name": "KUMO_DEV",
+      "schema_name": "MONITOR_APP",
+      "service_name": "KUMO_MONITOR_SERVICE",
+      "service_status": "RUNNING",
+      "instance_id": "0",
+      "instance_status": "READY",
+      "container_name": "monitor",
+      "status": "READY",
+      "message": "Running",
+      "image_name": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-238-1-cdfee5f4ad05",
+      "image_digest": "sha256:394ff91e3c64ba81dd7f61cf8961baa3ab95f31614ac4d2799dd3bff3d39fb9f",
+      "restart_count": 0,
+      "start_time": "2026-11-30T13:31:08Z",
+      "last_exit_code": null,
+      "last_restart_time": null
+    }
+  ],
+  "serviceSettingsPreserved": true,
+  "changes": {
+    "serviceFields": [
+      "image",
+      "sha256"
+    ],
+    "databaseMigration": false,
+    "postgresServiceChanged": false,
+    "scheduleChanges": false,
+    "workflowConfigurationChanges": false,
+    "tstChanged": false
+  },
+  "verification": {
+    "ok": true,
+    "image": "build-238-1-cdfee5f4ad05",
+    "readiness": {
+      "configuration": true,
+      "database": true,
+      "scheduler": true,
+      "schema": true,
+      "worker": true
+    },
+    "planId": "9c4c9baf-2235-44bd-bde9-399f3ef7004b",
+    "workflowCount": 10,
+    "configurationRevision": 28,
+    "decisionRows": 2,
+    "historyRows": 1,
+    "frontendVerified": true,
+    "businessRunsSubmitted": 0
+  },
+  "smokeJob": "KUMO_DEV.MONITOR_APP.KUMO_MONITOR_UI_CHECK_20261130_133144",
+  "smokeJobRemoved": true
+}
