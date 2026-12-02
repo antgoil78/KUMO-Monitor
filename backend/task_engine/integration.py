@@ -96,6 +96,8 @@ def graphs():
 
 @blueprint.route(PREFIX+'/configuration',methods=['GET','PUT'])
 @blueprint.route(PREFIX+'/configuration/<kind>',methods=['PUT'])
+@blueprint.route(PREFIX+'/configuration/jobs',defaults={'kind':'jobs'},methods=['POST'])
+@blueprint.route(PREFIX+'/configuration/workflows',defaults={'kind':'workflows'},methods=['POST'])
 @blueprint.route(PREFIX+'/configuration/<kind>/<object_id>',methods=['PATCH'])
 def configuration(kind=None,object_id=None):
     from .configuration import Configuration
@@ -105,6 +107,10 @@ def configuration(kind=None,object_id=None):
         return jsonify(encode(service.read()))
     actor=current_app.extensions['task_prototype_actor_context']().get('userName') or 'LOCAL_DEV'
     body=request.get_json(silent=True)
+    if request.method=='POST':
+        if not isinstance(service,CatalogConfiguration):raise ValueError('Import the complete workflow catalog before creating jobs or workflows')
+        create=service.create_workflow if kind=='workflows' else service.create_job
+        return jsonify(encode(create(body,actor))),201
     if request.method=='PUT' and kind is None:result=service.dependencies(body,actor)
     elif request.method=='PUT' and kind=='job-order':result=service.orders(body,actor)
     elif request.method=='PATCH' and kind=='workflows':result=service.workflow(object_id,body,actor)

@@ -50,6 +50,20 @@ visible with an explanation and disabled execution controls. Unassigned jobs
 are shown in a separate group. Editing uses the same Workflow, Job and
 Dependencies screens, with revision conflict protection and audit history.
 
+The Workflow page provides configuration controls; Run and History are in
+Monitor. In the complete PostgreSQL catalog, **+ Job** can assign a reusable job
+or create and append a SQL/DBT job in one transaction. Assigning an existing job
+uses **Save changes**. The top-level **+ Job** creates an unassigned reusable job.
+**+ Workflow** creates a root workflow, optionally assigning an existing entry
+job in the same transaction. Empty workflows remain visible and cannot execute
+until a job is assigned. Creation does not start executions or enable schedules.
+Edits require the loaded revision and leave accepted execution plans unchanged.
+Job editors have no timeout override. Newly compiled business plans use
+`USER_TASK_TIMEOUT_MS=0` (Snowflake's maximum task lifetime), allowing the
+effective `STATEMENT_TIMEOUT_IN_SECONDS` to control statement duration. Existing
+accepted snapshots retain their timeout; save configuration or use the reviewed
+`recompile-catalog` command below to update an older master plan.
+
 For a fresh local database, from `backend/` after initialization:
 
 ```bash

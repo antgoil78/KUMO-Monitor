@@ -56,6 +56,8 @@ export function configurationApi(source) {
     orchestrationCatalog: () => requestJson(prefix),
     saveOrchestrationConfiguration: body => requestJson(prefix, { method: 'PUT', body: JSON.stringify(body) }),
     saveOrchestrationJobOrder: body => requestJson(`${prefix}/job-order`, { method: 'PUT', body: JSON.stringify(body) }),
+    createOrchestrationJob: body => requestJson(`${prefix}/jobs`, { method: 'POST', body: JSON.stringify(body) }),
+    createOrchestrationWorkflow: body => requestJson(`${prefix}/workflows`, { method: 'POST', body: JSON.stringify(body) }),
     updateOrchestrationWorkflow: (id, body) => requestJson(`${prefix}/workflows/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
     updateOrchestrationJob: (id, body) => requestJson(`${prefix}/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) })
   }

@@ -1,14 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { api, configurationApi } from '../api.js'
+import { configurationApi } from '../api.js'
 import ConfigurationSource, { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import LoadingState from '../components/LoadingState.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import EditorDialog from '../components/EditorDialog.jsx'
 import DagPreviewDialog from '../components/DagPreviewDialog.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
-import useOrchestrationMonitor, { activeWorkflowStatuses, applySubmission } from '../utils/useOrchestrationMonitor.js'
 import { JobEditor, WorkflowEditor } from './OrchestrationCatalog.jsx'
-import { RunWorkflowDialog } from './WorkflowExecution.jsx'
 import { moveJob, workflowJobIds } from '../utils/workflowOrder.js'
 import './OrchestrationMonitor.css'
 import './WorkflowAdministration.css'
@@ -35,7 +33,6 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
   const selection = useConfigurationSource()
   const { trial, source } = selection
   const configurationApiClient = configurationApi(source)
-  const { data: live, acceptSubmission } = useOrchestrationMonitor(source === 'SNOWFLAKE')
   const [catalog, setCatalog] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -51,15 +48,12 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
   const [dialogError, setDialogError] = useState('')
   const [dragging, setDragging] = useState(null)
   const [dropTarget, setDropTarget] = useState(null)
-  const [engine, setEngine] = useState(null)
-  const selectedLiveWorkflow = dialog?.kind === 'run' ? live?.rows?.find(row => row.WORKFLOW_ID === dialog.workflow.WORKFLOW_ID) : null
-  const runWorkflow = selectedLiveWorkflow ? { ...applySubmission(selectedLiveWorkflow, live?.submissions),
-    JOB_EXECUTION_MODE: dialog.workflow.JOB_EXECUTION_MODE } : dialog?.workflow
   const dirty = Object.keys(drafts).length > 0
   const busy = loading || saving
   const workflows = catalog?.workflows || []
   const jobs = catalog?.jobs || []
   const assignments = catalog?.assignments || []
+  const canManageCatalog = !trial || catalog?.catalogScope === 'ALL'
   const jobById = useMemo(() => new Map(jobs.map(job => [job.JOB_ID, job])), [jobs])
   const workflowById = useMemo(() => new Map(workflows.map(workflow => [workflow.WORKFLOW_ID, workflow])), [workflows])
   const groups = useMemo(() => [...new Set(workflows.map(workflow => workflow.WORKFLOW_GROUP).filter(Boolean))].sort(), [workflows])
@@ -72,10 +66,7 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
   async function load() {
     setLoading(true); setError('')
     try {
-      const [configuration, status] = await Promise.allSettled([configurationApiClient.orchestrationConfiguration(), trial ? Promise.resolve({ installed: false, runsEnabled: false, message: 'Run supported workflows from Monitor. Starting a root runs its complete dependency group.' }) : api.orchestrationEngine()])
-      if (configuration.status === 'rejected') throw configuration.reason
-      setCatalog(configuration.value)
-      setEngine(status.status === 'fulfilled' ? status.value : { installed: false, runsEnabled: false, message: 'Parallel engine is unavailable.' })
+      setCatalog(await configurationApiClient.orchestrationConfiguration())
     }
     catch (failure) { setError(failure.message) }
     finally { setLoading(false) }
@@ -135,8 +126,9 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
       if (dialog.kind === 'workflow') {
         if (dialog.record) await configurationApiClient.updateOrchestrationWorkflow(dialog.record.WORKFLOW_ID, { ...form, ...(trial ? { revision: catalog.revision } : {}) })
         else {
-          const created = await configurationApiClient.createOrchestrationWorkflow(form)
+          const created = await configurationApiClient.createOrchestrationWorkflow({ ...form, ...(trial ? { revision: catalog.revision } : {}) })
           setExpanded(current => new Set([...current, created.workflowId]))
+          setSearch(form.workflowName); setGroup(''); setState('')
         }
       } else if (dialog.record) await configurationApiClient.updateOrchestrationJob(dialog.record.JOB_ID, { ...form, ...(trial ? { revision: catalog.revision } : {}) })
       else await configurationApiClient.createOrchestrationJob({ ...form, workflowId: dialog.workflow?.WORKFLOW_ID, revision: catalog.revision })
@@ -161,14 +153,13 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
   }
 
   return <section className="page om-page wa-page">
-    <PageHeader breadcrumb="Workflow / Workflow" title="Workflow" subtitle="Manage workflows and their jobs in execution order." actions={<div className="page-header-actions">{returnContext && <button className="button" type="button" onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}<button className="button" type="button" disabled={busy || dirty} onClick={load}>↻ Refresh</button><button className="button" type="button" disabled={trial || busy || dirty || !catalog} onClick={() => open({ kind: 'job' })}>+ Job</button><button className="button primary" type="button" disabled={trial || busy || dirty || !catalog} onClick={() => open({ kind: 'workflow' })}>+ Workflow</button></div>} />
+    <PageHeader breadcrumb="Workflow / Workflow" title="Workflow" subtitle="Manage workflows and their jobs in execution order." actions={<div className="page-header-actions">{returnContext && <button className="button" type="button" onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}<button className="button" type="button" disabled={busy || dirty} onClick={load}>↻ Refresh</button><button className="button" type="button" disabled={!canManageCatalog || busy || dirty || !catalog} onClick={() => open({ kind: 'job' })}>+ Job</button><button className="button primary" type="button" disabled={!canManageCatalog || busy || dirty || !catalog} onClick={() => open({ kind: 'workflow' })}>+ Workflow</button></div>} />
     <ConfigurationSource selection={selection} disabled={busy || dirty || !!dialog} revision={catalog?.revision} revisions={catalog?.revisions} />
     {error && <div className="alert error" role="alert">{error}</div>}
     {message && <div className="alert success" role="status">{message}</div>}
     {loading && !catalog && <LoadingState>Loading workflows and jobs…</LoadingState>}
     {catalog && <>
       <div className="om-notice wa-notice"><strong>{catalog.source}</strong><span>Workflow and job configuration</span><span className="wa-notice-end">First job → Workflow · Following jobs → Previous job</span></div>
-      {engine?.message && <div className="wa-engine-state"><span>{engine.message}</span>{engine.installed && <span>{engine.preparedWorkflows} workflows prepared</span>}</div>}
       {catalog.warnings?.length > 0 && <details className="wa-warnings"><summary>{catalog.warnings.length} dependency reference {catalog.warnings.length === 1 ? 'issue' : 'issues'} to review</summary><p>These rows are preserved. Assignments with missing definitions are excluded from the list below.</p><ul>{catalog.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
       <div className="monitor-toolbar om-toolbar"><input className="search-input" type="search" aria-label="Search workflows, groups or jobs" placeholder="Search workflows, groups or jobs…" value={search} onChange={event => { setSearch(event.target.value); if (event.target.value.trim()) setExpanded(new Set(workflows.map(workflow => workflow.WORKFLOW_ID))) }} /><div className="monitor-toolbar-actions"><select className="status-select" aria-label="Filter workflow group" value={group} onChange={event => setGroup(event.target.value)}><option value="">All groups</option>{groups.map(value => <option key={value}>{value}</option>)}</select><select className="status-select" aria-label="Filter enabled workflows" value={state} onChange={event => setState(event.target.value)}><option value="">All workflows</option><option value="true">Enabled</option><option value="false">Disabled</option></select></div></div>
       <div className="om-summary"><span><strong>{workflows.length}</strong> Workflows</span><span><strong>{jobs.length}</strong> Reusable jobs</span><span><strong>{workflows.reduce((total, workflow) => total + jobIds(workflow.WORKFLOW_ID).length, 0)}</strong> Job assignments</span><span className="om-total" aria-live="polite">Showing {visible.length} of {workflows.length} workflows</span></div>
@@ -178,15 +169,10 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
         {visible.map(workflow => {
           const id = workflow.WORKFLOW_ID, ids = jobIds(id), isExpanded = expanded.has(id)
           const locked = busy || catalog.invalidWorkflows?.includes(id)
-          const liveWorkflow = (live?.rows || []).find(row => row.WORKFLOW_ID === id)
-          const current = liveWorkflow ? applySubmission(liveWorkflow, live?.submissions) : null
-          const active = current && activeWorkflowStatuses.has(current.run.status)
-          const runUnavailable = active ? 'Workflow is already queued or running.' : !engine?.runsEnabled ? engine?.message || 'Parallel engine is unavailable.'
-            : !workflow.ALLOW_MANUAL_TRIGGER ? 'Manual execution is disabled for this workflow.' : ''
           const header = catalog.rows.find(row => row.id === id)
           const parentWorkflow = workflowById.get(header?.parentId)
           return <Fragment key={id}>
-            <tbody className="om-parent"><tr><th scope="row"><div className="om-name"><HierarchyToggle expanded={isExpanded} aria-controls={`wa-jobs-${id}`} aria-label={`${isExpanded ? 'Hide' : 'Show'} jobs for ${workflow.WORKFLOW_NAME}`} onClick={() => toggle(id)} /><div><strong>{workflow.WORKFLOW_NAME}</strong><small>{workflow.WORKFLOW_GROUP || 'Ungrouped'}</small></div></div></th><td><span className="om-kind">Workflow</span><small>{ids.length} {ids.length === 1 ? 'job' : 'jobs'}</small></td><td><State enabled={workflow.IS_ENABLED} /></td><td>{workflow.SCHEDULE ? <><span>{workflow.SCHEDULE}</span><small>{workflow.SCHEDULE_TIMEZONE || 'UTC'} · {workflow.IS_SCHEDULE_ENABLED ? 'Enabled' : 'Disabled'}</small></> : <span className="om-muted">{workflow.ALLOW_EXTERNAL_TRIGGER ? 'External trigger' : 'Manual trigger'}</span>}</td><td><span className="om-dependency">{parentWorkflow?.WORKFLOW_NAME || (header?.parentId ? 'Unknown parent' : 'No parent')}</span></td><td><span className={drafts[id] ? 'wa-pending' : 'om-muted'}>{drafts[id] ? 'Unsaved' : '—'}</span></td><td><div className="wa-actions"><button className="button" type="button" disabled={busy || dirty} aria-label={`Edit workflow ${workflow.WORKFLOW_NAME}`} onClick={() => open({ kind: 'workflow', record: workflow })}>Edit</button><button className="button" type="button" disabled={busy || dirty || locked || !!runUnavailable || !workflow.IS_ENABLED || !ids.length} title={runUnavailable} aria-label={`Run workflow ${workflow.WORKFLOW_NAME}`} onClick={() => open({ kind: 'run', workflow })}>Run</button><button className="button" type="button" disabled={!engine?.installed} aria-label={`Execution history for ${workflow.WORKFLOW_NAME}`} onClick={() => onNavigate('orchestrationHistory', { workflowId: workflow.WORKFLOW_ID, workflowName: workflow.WORKFLOW_NAME })}>History</button><button className="button" type="button" disabled={trial || locked} aria-label={`Add job to ${workflow.WORKFLOW_NAME}`} onClick={() => { setExpanded(current => new Set([...current, id])); open({ kind: 'assign', workflow }) }}>+ Job</button></div></td></tr></tbody>
+            <tbody className="om-parent"><tr><th scope="row"><div className="om-name"><HierarchyToggle expanded={isExpanded} aria-controls={`wa-jobs-${id}`} aria-label={`${isExpanded ? 'Hide' : 'Show'} jobs for ${workflow.WORKFLOW_NAME}`} onClick={() => toggle(id)} /><div><strong>{workflow.WORKFLOW_NAME}</strong><small>{workflow.WORKFLOW_GROUP || 'Ungrouped'}</small></div></div></th><td><span className="om-kind">Workflow</span><small>{ids.length} {ids.length === 1 ? 'job' : 'jobs'}</small></td><td><State enabled={workflow.IS_ENABLED} /></td><td>{workflow.SCHEDULE ? <><span>{workflow.SCHEDULE}</span><small>{workflow.SCHEDULE_TIMEZONE || 'UTC'} · {workflow.IS_SCHEDULE_ENABLED ? 'Enabled' : 'Disabled'}</small></> : <span className="om-muted">{workflow.ALLOW_EXTERNAL_TRIGGER ? 'External trigger' : 'Manual trigger'}</span>}</td><td><span className="om-dependency">{parentWorkflow?.WORKFLOW_NAME || (header?.parentId ? 'Unknown parent' : 'No parent')}</span></td><td><span className={drafts[id] ? 'wa-pending' : 'om-muted'}>{drafts[id] ? 'Unsaved' : '—'}</span></td><td><div className="wa-actions"><button className="button" type="button" disabled={busy || dirty} aria-label={`Edit workflow ${workflow.WORKFLOW_NAME}`} onClick={() => open({ kind: 'workflow', record: workflow })}>Edit</button><button className="button" type="button" disabled={!canManageCatalog || locked} aria-label={`Add job to ${workflow.WORKFLOW_NAME}`} onClick={() => { setExpanded(current => new Set([...current, id])); open({ kind: 'assign', workflow }) }}>+ Job</button></div></td></tr></tbody>
             <tbody id={`wa-jobs-${id}`} className="om-children" hidden={!isExpanded}>
               {ids.map((jobId, position) => {
                 const job = jobById.get(jobId)
@@ -200,10 +186,10 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
                   <th scope="row"><div className="om-job-name"><button className="wa-drag" type="button" draggable={!locked} disabled={locked} aria-label={`Drag ${job.JOB_NAME} to reorder`} title="Drag to reorder, or use the move buttons" onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', jobId); setDragging({ workflowId: id, jobId }) }} onDragEnd={() => { setDragging(null); setDropTarget(null) }}>⠿</button><span className="om-sequence">{String(position + 1).padStart(2, '0')}</span><div><strong>{job.JOB_NAME}</strong>{job.DESCRIPTION && <small>{job.DESCRIPTION}</small>}</div></div></th>
                   <td><span className="om-kind">{job.JOB_TYPE}</span><small>{job.JOB_LAYER || 'GENERAL'}</small></td><td><State enabled={job.IS_ENABLED} /></td><td><span className="wa-command" title={job.SQL_COMMAND || job.DBT_COMMAND || job.COMMAND_LINE || ''}>{job.SQL_COMMAND || job.DBT_COMMAND || job.COMMAND_LINE || '—'}</span></td><td><span className="om-dependency">{parentName}</span><small>{workflow.JOB_EXECUTION_MODE === 'PARALLEL' ? 'Workflow · Parallel job' : isEntry ? 'Workflow · First job' : 'Job parent'}</small></td>
                   <td><div className="wa-order"><button className="button" type="button" disabled={locked || position === 0} aria-label={`Move ${job.JOB_NAME} up in ${workflow.WORKFLOW_NAME}`} onClick={() => move(id, jobId, position - 1)}>↑</button><button className="button" type="button" disabled={locked || position === ids.length - 1} aria-label={`Move ${job.JOB_NAME} down in ${workflow.WORKFLOW_NAME}`} onClick={() => move(id, jobId, position + 1)}>↓</button></div></td>
-                  <td><div className="wa-actions">{job.JOB_TYPE === 'DBT' && <button className="button" type="button" disabled={busy || dirty} aria-label={`DAG Preview for ${job.JOB_NAME}`} onClick={() => open({ kind: 'preview', record: job })}>DAG Preview</button>}<button className="button" type="button" disabled={busy || dirty} aria-label={`Edit job ${job.JOB_NAME}`} onClick={() => open({ kind: 'job', record: job })}>Edit</button><button className="button" type="button" disabled={busy || dirty || locked || !!runUnavailable || !workflow.IS_ENABLED || !job.IS_ENABLED} title={runUnavailable} aria-label={`Run ${job.JOB_NAME} in ${workflow.WORKFLOW_NAME}`} onClick={() => open({ kind: 'run', workflow, jobId })}>Run…</button><button className="button wa-remove" type="button" disabled={trial || locked} aria-label={`Remove ${job.JOB_NAME} from ${workflow.WORKFLOW_NAME}`} title="Remove assignment; keep the reusable job" onClick={() => changeOrder(id, ids.filter(value => value !== jobId))}>×</button></div></td>
+                  <td><div className="wa-actions">{job.JOB_TYPE === 'DBT' && <button className="button" type="button" disabled={busy || dirty} aria-label={`DAG Preview for ${job.JOB_NAME}`} onClick={() => open({ kind: 'preview', record: job })}>DAG Preview</button>}<button className="button" type="button" disabled={busy || dirty} aria-label={`Edit job ${job.JOB_NAME}`} onClick={() => open({ kind: 'job', record: job })}>Edit</button><button className="button wa-remove" type="button" disabled={trial || locked} aria-label={`Remove ${job.JOB_NAME} from ${workflow.WORKFLOW_NAME}`} title="Remove assignment; keep the reusable job" onClick={() => changeOrder(id, ids.filter(value => value !== jobId))}>×</button></div></td>
                 </tr>
               })}
-              {!ids.length && <tr><td colSpan={7} className="om-empty-jobs">No jobs assigned. <button className="button" type="button" disabled={locked} onClick={() => open({ kind: 'assign', workflow })}>+ Add first job</button></td></tr>}
+              {!ids.length && <tr><td colSpan={7} className="om-empty-jobs">No jobs assigned. <button className="button" type="button" disabled={!canManageCatalog || locked} onClick={() => open({ kind: 'assign', workflow })}>+ Add first job</button></td></tr>}
             </tbody>
           </Fragment>
         })}
@@ -213,7 +199,6 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
     {dialog?.kind === 'preview' && <DagPreviewDialog definitionId={dialog.record.JOB_ID} name={dialog.record.JOB_NAME} orchestration onClose={() => setDialog(null)} />}
     {dialog?.kind === 'assign' && <AssignJob workflow={dialog.workflow} jobs={jobs} assigned={jobIds(dialog.workflow.WORKFLOW_ID)} busy={busy} canCreate={!dirty} onClose={() => setDialog(null)} onAdd={jobId => { const id = dialog.workflow.WORKFLOW_ID; changeOrder(id, [...jobIds(id), jobId]); setDialog(null) }} onCreate={() => open({ kind: 'job', workflow: dialog.workflow })} />}
     {dialog?.kind === 'workflow' && <WorkflowEditor trial={trial} workflow={dialog.record} groups={groups} jobs={jobs} assignments={assignments} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
-    {dialog?.kind === 'job' && <JobEditor trial={trial} job={dialog.record} workflowName={dialog.workflow?.WORKFLOW_NAME} assignments={assignments} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
-    {dialog?.kind === 'run' && <RunWorkflowDialog workflow={runWorkflow} jobId={dialog.jobId} jobs={jobIds(dialog.workflow.WORKFLOW_ID).map(id => jobById.get(id))} onClose={() => setDialog(null)} onAccepted={result => { acceptSubmission(result); setDialog(null) }} />}
+    {dialog?.kind === 'job' && <JobEditor trial={trial} allowJobTypeChange={!dialog.record && canManageCatalog} job={dialog.record} workflowName={dialog.workflow?.WORKFLOW_NAME} assignments={assignments} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
   </section>
 }
