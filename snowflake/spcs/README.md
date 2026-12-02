@@ -131,14 +131,15 @@ the native worker. Do not run local and SPCS workers against separate copies of
 the same DEV workflow configuration.
 
 SQL and DBT commands use the maintained `SP_RESOLVE_WORKFLOW_COMMAND` resolver
-inside their unique native task. Frozen definitions, run IDs, configured timeouts,
+inside their unique native task. Frozen definitions, run IDs, Snowflake statement timeouts,
 dependency exclusion, submission ambiguity recovery, cancellation and cleanup
 apply to both types. SQL statement blocks and DBT native failures propagate to
 task failure. Monitor status and progress use PostgreSQL native execution state;
 model-level DBT progress/DAG exploration is not part of this rollout. Existing
 unsupported custom dependency SQL, outcome hooks and command jobs remain explicit
-configuration exclusions rather than being silently ignored. Creating/deleting
-catalog objects and changing assignments retain the existing trial restrictions.
+configuration exclusions rather than being silently ignored. Workflow supports
+creating workflows and SQL/DBT jobs, and adding reusable job assignments, with
+revision checks. Deleting catalog objects and removing assignments remain unavailable.
 PostgreSQL completion events do not yet invoke the existing Snowflake notification
 rules. Do not rely on those notifications during this DEV trial.
 

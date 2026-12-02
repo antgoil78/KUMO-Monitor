@@ -1,0 +1,81 @@
+{
+  "environment": "DEV",
+  "service": "KUMO_DEV.MONITOR_APP.KUMO_MONITOR_SERVICE",
+  "sourceCommit": "978345b5ef55f36424e9e8017a7eb78bd9031432",
+  "version": "build-246-1-978345b5ef55",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-246-1-978345b5ef55",
+  "digest": "sha256:71cc8c43f37b366d26af60a0db029f6d6b3528519a4c67ba31e8a90ef33914b8",
+  "previousImage": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-238-1-cdfee5f4ad05",
+  "promoteQueryId": "01c8cdcc-030c-0ef6-0004-a4f208d1971e",
+  "deployedAt": "2026-12-02T15:40:49.541920+00:00",
+  "verifiedAt": "2026-12-02T15:48:13.856817+00:00",
+  "preflight": {
+    "ok": true,
+    "image": "build-238-1-cdfee5f4ad05",
+    "buildSha": "cdfee5f4ad05dba98576f09e31d48a7e94b0ffb3",
+    "readiness": {
+      "configuration": true,
+      "database": true,
+      "scheduler": true,
+      "schema": true,
+      "worker": true
+    },
+    "revision": 28,
+    "workflows": 26,
+    "jobs": 51,
+    "configurationHash": "e2e8f7ab2b789e4aad5bca8efc197d89d0fe8a0a785841c8a0a4590b8335c190",
+    "activeRequests": 0,
+    "enabledSchedules": 0,
+    "pausedSchedules": 20,
+    "schedulesHash": "12ece1e4b2cefb0e7294a4695bfc396bdf45364245d62e920264656b1e4bd33c"
+  },
+  "verification": {
+    "ok": true,
+    "image": "build-246-1-978345b5ef55",
+    "buildSha": "978345b5ef55f36424e9e8017a7eb78bd9031432",
+    "readiness": {
+      "configuration": true,
+      "database": true,
+      "scheduler": true,
+      "schema": true,
+      "worker": true
+    },
+    "revision": 29,
+    "workflows": 26,
+    "jobs": 51,
+    "configurationHash": "e2e8f7ab2b789e4aad5bca8efc197d89d0fe8a0a785841c8a0a4590b8335c190",
+    "activeRequests": 0,
+    "enabledSchedules": 0,
+    "pausedSchedules": 20,
+    "schedulesHash": "12ece1e4b2cefb0e7294a4695bfc396bdf45364245d62e920264656b1e4bd33c",
+    "createEndpoints": true,
+    "frontendBundle": true
+  },
+  "postgresServicePreserved": true,
+  "schedulesPreserved": true,
+  "configurationPreserved": true,
+  "testing": {
+    "backend": 29,
+    "browser": 15,
+    "frontendBuild": true
+  },
+  "continuousIntegration": {
+    "url": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46914335224",
+    "backend": 631,
+    "expectedFailures": 2,
+    "frontendUnit": 50,
+    "browser": 103
+  },
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/25",
+  "imageBuild": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/46916547395",
+  "endpoints": [
+    {
+      "name": "kumo-monitor-dev-ui",
+      "port": 5000,
+      "port_range": null,
+      "protocol": "HTTP",
+      "is_public": "true",
+      "ingress_url": "mnztue-vymkbmw-ov24823.snowflakecomputing.app"
+    }
+  ]
+}
