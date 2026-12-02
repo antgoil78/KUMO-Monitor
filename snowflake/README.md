@@ -4,7 +4,7 @@ The maintained DDL copy contains the current DEV application schemas:
 
 | Schema | Contents |
 | --- | --- |
-| `KUMO_DEV.MONITOR_APP` | Procedures and static engine tasks |
+| `KUMO_DEV.MONITOR_APP` | Application procedures; no permanent engine tasks |
 | `KUMO_DEV.MONITOR_META` | Monitor configuration, workflow/job catalog, queues, history and app metadata |
 
 These definitions and the current local application are the starting point
@@ -13,6 +13,28 @@ copies, completed copy/upgrade migrations, and wider account snapshots have
 been removed from the working tree; their history remains in Git. `review/`
 contains historical investigation and deployment evidence, not active setup
 instructions.
+
+## Current PostgreSQL engine: native task lifecycle
+
+DEV and TST both run the shared backend engine with PostgreSQL configuration,
+execution state, schedules and dependency decisions. No permanent Snowflake
+dispatcher, maintenance or workflow-scheduler task is required. The SPCS app
+service runs the worker and scheduler; PostgreSQL runs in its separate persistent
+service. These are services, not Snowflake tasks.
+
+Each admitted job attempt gets one `MONITOR_APP.TMP_PG_ORCH_<attempt UUID>` task.
+The worker records the terminal outcome in PostgreSQL before dropping that exact
+task. Unresolved attempts retain their task identity for recovery. Idle checks
+and schedule calculations use PostgreSQL; Snowflake task status is polled only
+for outstanding attempts. An idle app schema normally contains zero tasks.
+
+On 2 December 2026 the obsolete suspended tasks were removed from DEV (5) and
+TST (38), including archived `X_TASK_WF_*` / `X_TMP_WF_*`, old temporary workflow
+tasks, native weekday schedulers, dispatchers and maintenance. The finite
+[cleanup migration](migrations/20261202_remove_obsolete_monitor_tasks.sql) does
+not target `TMP_PG_ORCH_*`. PostgreSQL schedules, history and service definitions
+are preserved. The later Snowflake queue/stream-engine sections describe retained
+historical definitions and do not describe the active scheduler.
 
 ## Save only the DDL we change
 
@@ -54,7 +76,8 @@ changes live objects. Review the resulting Git diff.
 `export_scope.json` limits the maintained schemas. `manifest.json` records the
 saved objects and their restore order. `00_databases_schemas.sql` contains only
 the app namespaces. Generated schedulers and `TMP_WF_*` execution tasks are
-excluded; the static master dispatcher is retained. Credentials and table rows
+excluded. Retired static task definitions have been removed from the manifest
+and restore order. Credentials and table rows
 are never included.
 
 Data-platform schemas such as `META`, `RAW_LIM`, SDL, EDV and dbt project files

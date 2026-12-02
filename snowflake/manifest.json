@@ -12,7 +12,7 @@
     "PROCEDURE": 29,
     "STREAM": 2,
     "TABLE": 26,
-    "TASK": 3,
+    "TASK": 0,
     "VIEW": 1
   },
   "objects": [
@@ -159,18 +159,6 @@
       "name": "KUMO_DEV.MONITOR_APP.X_SP_WORKFLOW_REQUEST_RUN",
       "file": "ddl/KUMO_DEV/MONITOR_APP/procedures/X_SP_WORKFLOW_REQUEST_RUN__9d4a0f2e146d.sql",
       "signature": "(VARCHAR, VARCHAR, VARCHAR, NUMBER, VARCHAR)"
-    },
-    {
-      "type": "TASK",
-      "name": "KUMO_DEV.MONITOR_APP.TASK_ORCH_MAINTENANCE",
-      "file": "ddl/KUMO_DEV/MONITOR_APP/tasks/TASK_ORCH_MAINTENANCE.sql"
-    },
-    {
-      "type": "TASK",
-      "name": "KUMO_DEV.MONITOR_APP.X_TASK_WF_MASTER_DISPATCHER",
-      "file": "ddl/KUMO_DEV/MONITOR_APP/tasks/X_TASK_WF_MASTER_DISPATCHER.sql",
-      "source_state": "suspended",
-      "predecessors": []
     },
     {
       "type": "TABLE",
@@ -343,11 +331,6 @@
       "signature": "()"
     },
     {
-      "type": "TASK",
-      "name": "KUMO_DEV.MONITOR_APP.TASK_ORCH_DISPATCH",
-      "file": "ddl/KUMO_DEV/MONITOR_APP/tasks/TASK_ORCH_DISPATCH.sql"
-    },
-    {
       "type": "TABLE",
       "name": "KUMO_DEV.MONITOR_META.ORCH_DISPATCH_DELIVERIES",
       "file": "ddl/KUMO_DEV/MONITOR_META/tables/ORCH_DISPATCH_DELIVERIES.sql"
@@ -412,9 +395,6 @@
     "ddl/KUMO_DEV/MONITOR_META/procedures/SP_GET_ENVIRONMENT__2e38e77b22c3.sql",
     "ddl/KUMO_DEV/MONITOR_APP/procedures/SP_ORCH_LAUNCH_RUN.sql",
     "ddl/KUMO_DEV/MONITOR_APP/procedures/SP_ORCH_FINISH_RUN.sql",
-    "ddl/KUMO_DEV/MONITOR_APP/procedures/SP_ORCH_DISPATCH.sql",
-    "ddl/KUMO_DEV/MONITOR_APP/tasks/TASK_ORCH_DISPATCH.sql",
-    "ddl/KUMO_DEV/MONITOR_APP/tasks/TASK_ORCH_MAINTENANCE.sql",
-    "ddl/KUMO_DEV/MONITOR_APP/tasks/X_TASK_WF_MASTER_DISPATCHER.sql"
+    "ddl/KUMO_DEV/MONITOR_APP/procedures/SP_ORCH_DISPATCH.sql"
   ]
 }

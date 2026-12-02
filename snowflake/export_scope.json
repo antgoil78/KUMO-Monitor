@@ -22,8 +22,5 @@
     "^X_TMP_WF_",
     "^X_TASK_WF_[0-9A-F]{8}(?:_|$)"
   ],
-  "keep_tasks": [
-    "KUMO_DEV.MONITOR_APP.TASK_ORCH_MAINTENANCE",
-    "KUMO_DEV.MONITOR_APP.X_TASK_WF_MASTER_DISPATCHER"
-  ]
+  "keep_tasks": []
 }

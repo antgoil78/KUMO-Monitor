@@ -1,0 +1,254 @@
+{
+  "status": "COMPLETE",
+  "date": "2026-12-02",
+  "scope": [
+    "KUMO_DEV.MONITOR_APP",
+    "KUMO_TST.MONITOR_APP"
+  ],
+  "permanentSnowflakeTasksRequired": 0,
+  "removedTotal": 43,
+  "environments": {
+    "DEV": {
+      "removed": 5,
+      "tasks": [
+        {
+          "name": "TASK_ORCH_DISPATCH",
+          "queryId": "01c8cbf1-030c-15c4-0004-a4f208cec28e"
+        },
+        {
+          "name": "TASK_ORCH_MAINTENANCE",
+          "queryId": "01c8cbf1-030c-1bca-0004-a4f208ce1ba2"
+        },
+        {
+          "name": "X_TASK_WF_MASTER_DISPATCHER",
+          "queryId": "01c8cbf1-030c-15c4-0004-a4f208cec296"
+        },
+        {
+          "name": "X_TMP_WF_26ECAF1A_1F50_4131_9C9E_68A1B437A8B4",
+          "queryId": "01c8cbf1-030c-1bca-0004-a4f208ce1ba6"
+        },
+        {
+          "name": "X_TMP_WF_F291D577_054D_45E6_80FA_3B27A1404F26",
+          "queryId": "01c8cbf1-030c-1bca-0004-a4f208ce1baa"
+        }
+      ],
+      "remainingTasksAfterCleanup": [],
+      "appSpecificationUnchanged": true,
+      "legacyActiveExecutions": 0,
+      "nativeOldExecutions": 0,
+      "health": {
+        "ok": true,
+        "image": "build-238-1-cdfee5f4ad05",
+        "readiness": {
+          "configuration": true,
+          "database": true,
+          "scheduler": true,
+          "schema": true,
+          "worker": true
+        },
+        "workflows": 26,
+        "jobs": 51,
+        "runsEnabled": true,
+        "scheduler": "HEALTHY",
+        "enabledSchedules": 0,
+        "pausedSchedules": 20
+      }
+    },
+    "TST": {
+      "removed": 38,
+      "tasks": [
+        {
+          "name": "TASK_ORCH_MAINTENANCE",
+          "queryId": "01c8cbf1-030c-15c4-0004-a4f208cec2a6"
+        },
+        {
+          "name": "TASK_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_SCHEDULER",
+          "queryId": "01c8cbf1-030c-1bca-0004-a4f208ce1bb6"
+        },
+        {
+          "name": "TASK_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_SCHEDULER",
+          "queryId": "01c8cbf1-030c-15c4-0004-a4f208cec2aa"
+        },
+        {
+          "name": "TMP_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_4CBEE53A_3829_42CD_A1EC_C33F2D8C54C7",
+          "queryId": "01c8cbf1-030c-0ef6-0004-a4f208ce7746"
+        },
+        {
+          "name": "TMP_ORCH_WF_1A080D0D_2F09_5D09_90E5_AC6E3B0EDA59_C7F00622_332B_48C6_9FE4_33EC901E458B",
+          "queryId": "01c8cbf1-030c-0ef6-0004-a4f208ce774a"
+        },
+        {
+          "name": "TMP_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_1874822D_EB64_4910_B7D1_C01E63782304",
+          "queryId": "01c8cbf1-030c-15c4-0004-a4f208cec2b2"
+        },
+        {
+          "name": "TMP_ORCH_WF_7BD217DC_319C_5EE6_833D_CEBE361CB26E_27B0C375_CC33_4684_B064_1B339DE89D6B",
+          "queryId": "01c8cbf1-030c-0ef6-0004-a4f208ce7752"
+        },
+        {
+          "name": "X_TASK_WF_4A9E959A_SCHEDULER",
+          "queryId": "01c8cbf1-030c-1bca-0004-a4f208ce1bc2"
+        },
+        {
+          "name": "X_TASK_WF_CC0680DD_SCHEDULER",
+          "queryId": "01c8cbf1-030c-0ef6-0004-a4f208ce775a"
+        },
+        {
+          "name": "X_TASK_WF_MASTER_DISPATCHER",
+          "queryId": "01c8cbf1-030c-15c4-0004-a4f208cec2ba"
+        },
+        {
+          "name": "X_TMP_WF_002FDBCA_818B_494C_ACA6_3D9F3BEC8F43",
+          "queryId": "01c8cbf1-030c-1bca-0004-a4f208ce1bca"
+        },
+        {
+          "name": "X_TMP_WF_023FB827_F0F0_43C5_AC7C_FF1EBCA9B3C5",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce7762"
+        },
+        {
+          "name": "X_TMP_WF_0DF1B096_1485_4117_B9D0_66BCE2DA7843",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce7766"
+        },
+        {
+          "name": "X_TMP_WF_155A338B_B650_458F_808E_23AEC63A0E7B",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1bd6"
+        },
+        {
+          "name": "X_TMP_WF_179741BC_E83A_47AE_A297_55FBEC8D78D6",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce776e"
+        },
+        {
+          "name": "X_TMP_WF_2D7B6084_13C6_4866_A33B_3C112D44F3D6",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1bde"
+        },
+        {
+          "name": "X_TMP_WF_3374D3B8_D07D_4AEC_AB20_9D18689704C0",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2c2"
+        },
+        {
+          "name": "X_TMP_WF_3C12F4C6_23BF_42E3_8F98_B731522C5805",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1be2"
+        },
+        {
+          "name": "X_TMP_WF_3EE36520_0365_4090_9BFC_96DA7A5EE461",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1be6"
+        },
+        {
+          "name": "X_TMP_WF_4DD72CDA_D2A5_4D0C_8125_82454DB62445",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1bea"
+        },
+        {
+          "name": "X_TMP_WF_58BB1C50_417B_4E9D_BD6E_BE0AF0829391",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1bee"
+        },
+        {
+          "name": "X_TMP_WF_646AD040_3F41_4A99_B855_063E0A166C07",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2ca"
+        },
+        {
+          "name": "X_TMP_WF_724D8296_B4CC_489D_B066_4959BBDC09D2",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1bfe"
+        },
+        {
+          "name": "X_TMP_WF_749962A0_CEE9_4863_8850_903F5D504A6D",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce778a"
+        },
+        {
+          "name": "X_TMP_WF_81F1FE9B_7CD5_4DF2_A818_B5DD60D04DCE",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1c02"
+        },
+        {
+          "name": "X_TMP_WF_913064FE_C30B_4785_945A_19E96C5CA386",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2d2"
+        },
+        {
+          "name": "X_TMP_WF_9D31701B_F7D9_4E9C_A847_A3BECF9F70D1",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1c0a"
+        },
+        {
+          "name": "X_TMP_WF_AAB2D927_37EA_4859_B2C2_AFDD66996D29",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2d6"
+        },
+        {
+          "name": "X_TMP_WF_B6D2286E_1A47_4DC5_9B6E_B53FF2679A6C",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2de"
+        },
+        {
+          "name": "X_TMP_WF_BA380850_6C90_47E4_A60B_D20192FDFA75",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce7796"
+        },
+        {
+          "name": "X_TMP_WF_C5C558D0_28ED_42B6_B170_6E5BA78A378C",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce779e"
+        },
+        {
+          "name": "X_TMP_WF_CBCFA0CD_2F20_47E0_942D_25366F1F4440",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce77a2"
+        },
+        {
+          "name": "X_TMP_WF_E1796728_0C54_454A_87A7_3E478A24ECF4",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1c12"
+        },
+        {
+          "name": "X_TMP_WF_E456F1DD_4E94_4A42_B0E6_19E5536462EF",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2e6"
+        },
+        {
+          "name": "X_TMP_WF_EF0E8AE4_1864_4854_B1CC_0C2441109A42",
+          "queryId": "01c8cbf2-030c-0ef6-0004-a4f208ce77ae"
+        },
+        {
+          "name": "X_TMP_WF_F6FA44D7_34F4_4658_898F_87FAEB0D1F45",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2ea"
+        },
+        {
+          "name": "X_TMP_WF_F8BE4795_705E_414E_992B_0CAB54B47561",
+          "queryId": "01c8cbf2-030c-15c4-0004-a4f208cec2ee"
+        },
+        {
+          "name": "X_TMP_WF_FB7B4C87_0B39_42AF_A198_6553E920A5F9",
+          "queryId": "01c8cbf2-030c-1bca-0004-a4f208ce1c22"
+        }
+      ],
+      "remainingTasksAfterCleanup": [],
+      "appSpecificationUnchanged": true,
+      "legacyActiveExecutions": 0,
+      "nativeOldExecutions": 0,
+      "health": {
+        "ok": true,
+        "image": "build-242-1-3a03515959ec",
+        "readiness": {
+          "configuration": true,
+          "database": true,
+          "scheduler": true,
+          "schema": true,
+          "worker": true
+        },
+        "workflows": 22,
+        "jobs": 52,
+        "runsEnabled": true,
+        "scheduler": "HEALTHY",
+        "enabledSchedules": 2,
+        "pausedSchedules": 13
+      }
+    }
+  },
+  "currentTaskLifecycle": "One TMP_PG_ORCH_<attempt UUID> task per admitted job attempt; drop the exact task after its outcome is durable. Preserve unresolved attempts for recovery.",
+  "healthValidationQueryId": "01c8cbf3-030c-0ef6-0004-a4f208ce77ba",
+  "temporaryHealthJobRemoved": true,
+  "preserved": [
+    "PostgreSQL schedules and configuration",
+    "Current engine execution history and recovery records",
+    "Snowflake workflow execution logs and historical data",
+    "All procedures and streams",
+    "App and PostgreSQL services and storage",
+    "DBT project definitions and source"
+  ],
+  "migration": "snowflake/migrations/20261202_remove_obsolete_monitor_tasks.sql",
+  "savedDdlChanges": [
+    "Removed TASK_ORCH_DISPATCH, TASK_ORCH_MAINTENANCE and X_TASK_WF_MASTER_DISPATCHER saved definitions and their manifest/restore-order entries."
+  ],
+  "ddlRefreshPerformed": false,
+  "imagesOrAppServicesUpdated": false,
+  "businessJobsExecutedForValidation": false
+}
