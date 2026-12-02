@@ -37,18 +37,14 @@ class MigrationTests(unittest.TestCase):
         for opts in (dict(database='KUMO_TST'),dict(active=1),dict(drift=True),dict(stale=True)):
             with self.subTest(opts=opts):
                 c=self.cursor(**opts)
-                with self.assertRaises(ValueError):m.upgrade(c,True)
+                with self.assertRaises(ValueError):m.upgrade(c)
                 self.assertFalse(any(x.args[0].startswith(('CREATE ','ALTER ','MERGE ')) for x in c.execute.call_args_list))
 
-    def test_apply_keeps_maintenance_suspended_and_never_changes_tst_or_services(self):
-        c=self.cursor();r=m.upgrade(c,True)
-        statements=[x.args[0] for x in c.execute.call_args_list]
-        self.assertTrue(r['applied'])
-        self.assertIn('ALTER TASK KUMO_DEV.MONITOR_APP.TASK_ORCH_MAINTENANCE UNSET SCHEDULE',statements)
-        self.assertNotIn('ALTER TASK KUMO_DEV.MONITOR_APP.TASK_ORCH_MAINTENANCE RESUME',statements)
-        self.assertIn('ALTER TASK KUMO_DEV.MONITOR_APP.TASK_ORCH_DISPATCH RESUME',statements)
-        self.assertFalse(any('ALTER SERVICE' in sql or 'KUMO_TST' in sql for sql in statements))
-        self.assertFalse(any(sql.startswith('CREATE OR REPLACE STREAM') for sql in statements))
+    def test_retired_installer_stops_before_reading_or_writing_snowflake(self):
+        c=self.cursor()
+        with self.assertRaisesRegex(ValueError,'retired; use the PostgreSQL'):
+            m.upgrade(c,True)
+        c.execute.assert_not_called()
 
     def test_old_tst_upgraders_stop_before_writes_when_dev_stream_trial_is_enabled(self):
         c=MagicMock();c.fetchone.return_value={'N':1}

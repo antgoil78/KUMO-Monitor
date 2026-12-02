@@ -59,8 +59,11 @@ def normalize(body):
         if any(f.upper() not in {'SYSTEM$WAIT','ABS','TO_NUMBER','TRY_TO_NUMBER','TO_VARCHAR','CURRENT_TIMESTAMP'} for f in functions):
             raise ValueError('This function is outside the disposable SQL prototype allowlist')
         limit = 86400 if command is not None else 300
-        if isinstance(timeout,bool) or not isinstance(timeout,int) or not 1 <= timeout <= limit:
-            raise ValueError(f'Job timeouts must be 1–{limit} seconds')
+        # Zero lets business tasks use Snowflake's statement timeout instead of
+        # a per-job limit; accepted positive-timeout snapshots remain valid.
+        minimum = 0 if command is not None else 1
+        if isinstance(timeout,bool) or not isinstance(timeout,int) or not minimum <= timeout <= limit:
+            raise ValueError(f'Job timeouts must be {minimum}–{limit} seconds')
         deps=job.get('dependsOn',keys[-1:] if mode=='SEQUENTIAL' else [])
         if not isinstance(deps,list) or any(not isinstance(d,str) or d not in keys for d in deps) or len(set(deps))!=len(deps):
             raise ValueError('Dependencies must reference distinct preceding job keys')

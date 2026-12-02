@@ -15,7 +15,7 @@ function configuration() {
     { ...base, id: `${w.WORKFLOW_ID}:job:${jobs[i].JOB_ID}`, workflowId: w.WORKFLOW_ID, jobId: jobs[i].JOB_ID, name: jobs[i].JOB_NAME, parentId: w.WORKFLOW_ID, trigger: 'DEP' }
   ])
   rows.push({ ...base, id: 'WF4:parent:WF3', workflowId: 'WF4', name: 'WF4', parentId: 'WF3', trigger: 'DEP', success: true, warning: false, error: false })
-  return { ok: true, source: 'PostgreSQL · WF1–WF4 DEV trial', configurationStore: 'POSTGRES', revision: 1,
+  return { ok: true, source: 'PostgreSQL · DEV workflow catalog', configurationStore: 'POSTGRES', catalogScope: 'ALL', revision: 1,
     workflows, jobs, assignments, rows, warnings: [], invalidWorkflows: [], revisions: [{ revision: 1, changed_by: 'IMPORTER', changed_at: '2026-11-23T13:00:00Z' }] }
 }
 
@@ -26,7 +26,7 @@ async function setup(page, target = 'orchestrationWorkflow') {
   await page.route('**/api/**', async route => {
     const req = route.request(), path = new URL(req.url()).pathname
     state.requests.push(path)
-    let body = { ok: true }
+    let body = { ok: true }, createdWorkflowId = null
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, legacyEngineRetired: true }
     if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
     if (path.startsWith(prefix)) {
@@ -42,11 +42,41 @@ async function setup(page, target = 'orchestrationWorkflow') {
         }
         if (path.includes('/jobs/')) {
           const j = state.data.jobs.find(j => j.JOB_ID === path.split('/').at(-1))
-          Object.assign(j, { JOB_NAME: payload.jobName, SQL_COMMAND: payload.sqlCommand, IS_ENABLED: payload.enabled, TIMEOUT_SECONDS: Number(payload.timeoutSeconds) })
+          Object.assign(j, { JOB_NAME: payload.jobName, SQL_COMMAND: payload.sqlCommand, IS_ENABLED: payload.enabled })
+        }
+        if (path === `${prefix}/workflows` && req.method() === 'POST') {
+          const id = `created-workflow-${state.mutations.length}`
+          createdWorkflowId = id
+          state.data.workflows.push({ WORKFLOW_ID: id, WORKFLOW_NAME: payload.workflowName,
+            WORKFLOW_GROUP: payload.workflowGroup, DESCRIPTION: payload.description, IS_ENABLED: payload.enabled,
+            JOB_EXECUTION_MODE: payload.jobExecutionMode, ALLOW_MANUAL_TRIGGER: payload.allowManualTrigger,
+            ALLOW_EXTERNAL_TRIGGER: false, IS_SCHEDULE_ENABLED: false })
+          state.data.rows.push({ id, workflowId: id, name: payload.workflowName, jobId: null, parentId: null })
+          if (payload.entryJobId) state.data.assignments.push({ WORKFLOW_ID: id, JOB_ID: payload.entryJobId,
+            JOB_SEQUENCE: 1, PARENT_WORKFLOW_ID: id, PARENT_JOB_ID: null })
+        }
+        if (path === `${prefix}/jobs` && req.method() === 'POST') {
+          const id = `created-job-${state.mutations.length}`
+          state.data.jobs.push({ JOB_ID: id, JOB_NAME: payload.jobName, JOB_TYPE: payload.jobType,
+            JOB_LAYER: payload.jobLayer, SQL_COMMAND: payload.sqlCommand, DBT_COMMAND: payload.dbtCommand,
+            DBT_PROJECT_FQN: payload.dbtProjectFqn, DBT_TARGET: payload.dbtTarget, IS_ENABLED: payload.enabled })
+          if (payload.workflowId) {
+            const previous = state.data.assignments.filter(a => a.WORKFLOW_ID === payload.workflowId)
+            state.data.assignments.push({ WORKFLOW_ID: payload.workflowId, JOB_ID: id, JOB_SEQUENCE: previous.length + 1,
+              PARENT_WORKFLOW_ID: previous.length ? null : payload.workflowId, PARENT_JOB_ID: previous.at(-1)?.JOB_ID || null })
+          }
+        }
+        if (path === `${prefix}/job-order`) {
+          for (const order of payload.orders) {
+            state.data.assignments = state.data.assignments.filter(a => a.WORKFLOW_ID !== order.workflowId)
+            state.data.assignments.push(...order.jobIds.map((id, index) => ({ WORKFLOW_ID: order.workflowId, JOB_ID: id,
+              JOB_SEQUENCE: index + 1, PARENT_WORKFLOW_ID: index ? null : order.workflowId,
+              PARENT_JOB_ID: index ? order.jobIds[index - 1] : null })))
+          }
         }
         state.data.revision++
       }
-      body = state.data
+      body = createdWorkflowId ? { ...state.data, workflowId: createdWorkflowId } : state.data
     }
     if (path === '/api/orchestration/configuration') body = { ...configuration(), source: 'Snowflake existing catalog', revision: 'sf-1' }
     if (path === '/api/orchestration/engine') body = { ok: true, installed: true, runsEnabled: true }
@@ -83,19 +113,150 @@ test('existing workflow editor saves master settings with revision and survives 
   expectPostgresOnly(state)
 })
 
-test('SQL editor saves SQL timeout and disabled state without Snowflake command preview', async ({ page }) => {
+test('SQL editor saves SQL and disabled state without a per-job timeout or Snowflake command preview', async ({ page }) => {
   const state = await setup(page)
   await page.getByRole('button', { name: 'Show jobs for WF2', exact: true }).click()
   await page.getByRole('button', { name: 'Edit job WF2 SQL', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Job type', { exact: true })).toBeDisabled()
   await dialog.getByLabel('SQL command', { exact: true }).fill('SELECT 42')
-  await dialog.locator('input[type=number]').fill('45')
+  await expect(dialog.locator('input[type=number]')).toHaveCount(0)
   await dialog.getByLabel('Job enabled', { exact: true }).uncheck()
   await dialog.getByRole('button', { name: 'Save job', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/jobs/WF2-sql`, payload: { revision: 1, sqlCommand: 'SELECT 42', timeoutSeconds: '45', enabled: false } })
-  await expect(page.getByRole('button', { name: 'Run workflow WF1', exact: true })).toBeDisabled()
+  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/jobs/WF2-sql`, payload: { revision: 1, sqlCommand: 'SELECT 42', enabled: false } })
+  expect(state.mutations[0].payload).not.toHaveProperty('timeoutSeconds')
+  await expect(page.getByRole('button', { name: 'Run workflow WF1', exact: true })).toHaveCount(0)
+  expectPostgresOnly(state)
+})
+
+test('Workflow is configuration only and does not request execution status', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await expect(page.locator('.wa-page').getByRole('button', { name: /^Run|^Execution history/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add job to WF2', exact: true })).toBeEnabled()
+  expectPostgresOnly(state)
+})
+
+test('create a workflow with a reusable entry job, clear filters and persist across reload', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByLabel('Filter workflow group', { exact: true }).selectOption('DEPENDENCY TEST')
+  await page.getByLabel('Search workflows, groups or jobs', { exact: true }).fill('WF1')
+  await page.getByRole('button', { name: '+ Workflow', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Workflow name', { exact: true }).fill('New workflow')
+  await dialog.getByLabel('Workflow group', { exact: true }).selectOption('__new_group__')
+  await dialog.getByLabel('New workflow group', { exact: true }).fill('NEW GROUP')
+  await dialog.getByLabel('Job execution', { exact: true }).selectOption('PARALLEL')
+  await dialog.getByLabel('Entry job', { exact: true }).selectOption('WF1-sql')
+  await dialog.getByRole('button', { name: 'Save workflow', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Edit workflow New workflow', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit job WF1 SQL', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Filter workflow group', { exact: true })).toHaveValue('')
+  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/workflows`, payload: {
+    revision: 1, workflowName: 'New workflow', workflowGroup: 'NEW GROUP', jobExecutionMode: 'PARALLEL', entryJobId: 'WF1-sql' } })
+  await page.reload()
+  await page.getByRole('button', { name: 'Edit workflow New workflow', exact: true }).click()
+  await expect(page.getByLabel('Job execution', { exact: true })).toHaveValue('PARALLEL')
+  await expect(page.getByLabel('Workflow group', { exact: true })).toHaveValue('NEW GROUP')
+  expect(state.data.assignments.filter(a => a.WORKFLOW_ID === 'WF1').map(a => a.JOB_ID)).toEqual(['WF1-sql'])
+  expectPostgresOnly(state)
+})
+
+test('create an empty workflow then assign its first job without starting execution', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: '+ Workflow', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Workflow name', { exact: true }).fill('Empty workflow')
+  state.conflict = true
+  await dialog.getByRole('button', { name: 'Save workflow', exact: true }).click()
+  await expect(dialog).toContainText('Configuration changed in another editor')
+  await expect(dialog.getByLabel('Workflow name', { exact: true })).toHaveValue('Empty workflow')
+  expect(state.data.workflows).toHaveLength(4)
+  state.conflict = false
+  await dialog.getByRole('button', { name: 'Save workflow', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '+ Add first job', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '+ Add first job', exact: true }).click()
+  await page.getByLabel('Existing job', { exact: true }).selectOption('WF2-sql')
+  await page.getByRole('button', { name: 'Add to workflow', exact: true }).click()
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  expect(state.mutations.at(-1)).toMatchObject({ path: `${prefix}/job-order`, payload: {
+    revision: 2, orders: [{ workflowId: 'created-workflow-2', jobIds: ['WF2-sql'] }] } })
+  await expect(page.getByRole('button', { name: 'Edit job WF2 SQL', exact: true })).toBeVisible()
+  expectPostgresOnly(state)
+})
+
+test('assigning an existing job saves its new order and leaves the original workflow intact', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: 'Add job to WF2', exact: true }).click()
+  await page.getByLabel('Existing job', { exact: true }).selectOption('WF1-sql')
+  await page.getByRole('button', { name: 'Add to workflow', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit job WF1 SQL', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/job-order`, payload: {
+    revision: 1, orders: [{ workflowId: 'WF2', jobIds: ['WF2-sql', 'WF1-sql'] }] } })
+  await page.reload()
+  await page.getByRole('button', { name: 'Show jobs for WF2', exact: true }).click()
+  await expect(page.locator('#wa-jobs-WF2').getByRole('row')).toHaveCount(2)
+  expect(state.data.assignments.filter(a => a.WORKFLOW_ID === 'WF1').map(a => a.JOB_ID)).toEqual(['WF1-sql'])
+  expectPostgresOnly(state)
+})
+
+test('create SQL from a workflow persists and appends without a timeout setting', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: 'Add job to WF2', exact: true }).click()
+  await page.getByRole('button', { name: '+ Create new job', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Job name', { exact: true }).fill('New SQL')
+  await dialog.getByLabel('SQL command', { exact: true }).fill('SELECT 42')
+  await expect(dialog.locator('input[type=number]')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Save job', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Edit job New SQL', exact: true })).toBeVisible()
+  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/jobs`, payload: {
+    revision: 1, workflowId: 'WF2', jobName: 'New SQL', jobType: 'SQL', sqlCommand: 'SELECT 42' } })
+  expect(state.mutations[0].payload).not.toHaveProperty('timeoutSeconds')
+  await page.reload()
+  await page.getByRole('button', { name: 'Show jobs for WF2', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit job New SQL', exact: true })).toBeVisible()
+  expectPostgresOnly(state)
+})
+
+test('create DBT from a workflow permits type selection and uses the PostgreSQL API', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: 'Add job to WF3', exact: true }).click()
+  await page.getByRole('button', { name: '+ Create new job', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Job name', { exact: true }).fill('New DBT')
+  await dialog.getByLabel('Job type', { exact: true }).selectOption('DBT')
+  await dialog.locator('.form-field').filter({ hasText: 'DBT command' }).locator('textarea').fill('dbt build --select example')
+  await dialog.getByRole('button', { name: 'Save job', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/jobs`, payload: {
+    workflowId: 'WF3', jobType: 'DBT', dbtCommand: 'dbt build --select example',
+    dbtProjectFqn: '[DATABASE].[DBT_SCHEMA].[DBT_PROJECT]', dbtTarget: '[DBT_TARGET]' } })
+  expectPostgresOnly(state)
+})
+
+test('top-level Job creates an unassigned job and a conflict retains the form', async ({ page }) => {
+  const state = await setup(page)
+  await page.locator('.page-header-actions').getByRole('button', { name: '+ Job', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Job name', { exact: true }).fill('Reusable SQL')
+  await dialog.getByLabel('SQL command', { exact: true }).fill('SELECT 99')
+  state.conflict = true
+  await dialog.getByRole('button', { name: 'Save job', exact: true }).click()
+  await expect(dialog).toContainText('Configuration changed in another editor')
+  await expect(dialog.getByLabel('SQL command', { exact: true })).toHaveValue('SELECT 99')
+  expect(state.mutations[0].payload).not.toHaveProperty('workflowId')
+  expect(state.data.jobs).toHaveLength(4)
+  state.conflict = false
+  await dialog.getByRole('button', { name: 'Save job', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(state.data.jobs).toHaveLength(5)
+  expect(state.data.assignments).toHaveLength(4)
   expectPostgresOnly(state)
 })
 

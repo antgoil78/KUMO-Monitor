@@ -15,7 +15,9 @@ test('workflow-wide execution mode saves, reloads and appears in the run dialog'
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true }
     if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
-    if (path === '/api/orchestration/monitor') body = { ok: true, rows: [], warnings: [], submissions: [] }
+    if (path === '/api/orchestration/monitor') body = { ok: true, rows: [{ ...workflow, canRun: true,
+      run: { status: 'SUCCESS' }, progress: { total: 2, succeeded: 2, failed: 0, skipped: 0, percent: 100 },
+      jobs: jobs.map(job => ({ ...job, JOB_IS_ENABLED: true, run: { status: 'SUCCESS' } })) }], warnings: [], submissions: [] }
     if (path === '/api/orchestration/engine') body = { ok: true, installed: true, runsEnabled: true }
     if (path === '/api/orchestration/configuration') body = { ok: true, workflows: [workflow], jobs,
       assignments, rows: [{ id: 'wf', workflowId: 'wf', parentId: null }], warnings: [], invalidWorkflows: [], revision: 'v1' }
@@ -36,6 +38,8 @@ test('workflow-wide execution mode saves, reloads and appears in the run dialog'
   await page.getByRole('button', { name: 'Edit workflow Execution choice', exact: true }).click()
   await expect(page.getByLabel('Job execution', { exact: true })).toHaveValue('PARALLEL')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Run workflow Execution choice', exact: true })).toHaveCount(0)
+  await page.goto('/?page=orchestrationMonitor')
   await page.getByRole('button', { name: 'Run workflow Execution choice', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('Run all enabled jobs in parallel.')
   await expect(page.getByRole('dialog')).toContainText('Selected jobs start together and run independently.')

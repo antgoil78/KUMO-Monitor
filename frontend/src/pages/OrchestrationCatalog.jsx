@@ -143,19 +143,19 @@ export function WorkflowEditor({ trial = false, workflow, groups, jobs, assignme
         <label><input type="checkbox" disabled={trial} checked={form.allowExternalTrigger} onChange={event => update('allowExternalTrigger', event.target.checked)} /> External trigger</label>
         <label><input type="checkbox" checked={form.enabled} onChange={event => update('enabled', event.target.checked)} /> Workflow enabled</label>
       </div>
-      {!workflow && <div className="form-field"><label>Entry job</label><select value={form.entryJobId} onChange={event => update('entryJobId', event.target.value)}><option value="">Add the first job later</option>{jobs.map(job => <option key={job.JOB_ID} value={job.JOB_ID}>{job.JOB_NAME}</option>)}</select><small className="form-help">Optional. The first assigned job always has this workflow as its parent.</small></div>}
+      {!workflow && <div className="form-field"><label htmlFor="workflow-entry-job">Entry job</label><select id="workflow-entry-job" value={form.entryJobId} onChange={event => update('entryJobId', event.target.value)}><option value="">Add the first job later</option>{jobs.map(job => <option key={job.JOB_ID} value={job.JOB_ID}>{job.JOB_NAME}</option>)}</select><small className="form-help">Optional. The first assigned job always has this workflow as its parent.</small></div>}
       {workflow && <div className="form-field"><label>Assigned jobs</label><div className="orchestration-fixed-value">{existingJobs.length} jobs</div><small className="form-help">Add jobs and change their order directly on the Workflow page.</small></div>}
       <div className="modal-actions">{workflow && !trial && <button className="button danger orchestration-delete" type="button" disabled={saving} onClick={requestDelete}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}<button className="button" type="button" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save workflow'}</button></div>
     </form>
   </EditorDialog>
 }
 
-export function JobEditor({ trial = false, job, defaultLayer, workflowName, assignments, saving, error, onClose, onSave, onDelete }) {
+export function JobEditor({ trial = false, allowJobTypeChange = false, job, defaultLayer, workflowName, assignments, saving, error, onClose, onSave, onDelete }) {
   const [form, setForm] = useState({
     jobName: job?.JOB_NAME || '', description: job?.DESCRIPTION || '', jobType: job?.JOB_TYPE || 'SQL', jobLayer: job?.JOB_LAYER || defaultLayer || 'GENERAL',
     sqlCommand: job?.SQL_COMMAND || '', dbtCommand: job?.DBT_COMMAND || '', commandLine: job?.COMMAND_LINE || '',
     dbtTarget: job?.DBT_TARGET || '[DBT_TARGET]', dbtWorkspace: job?.DBT_WORKSPACE || '', dbtProjectFqn: job?.DBT_PROJECT_FQN || '[DATABASE].[DBT_SCHEMA].[DBT_PROJECT]',
-    timeoutSeconds: job?.TIMEOUT_SECONDS || '', enabled: job ? Boolean(job.IS_ENABLED) : true
+    enabled: job ? Boolean(job.IS_ENABLED) : true
   })
   const jobAssignments = job ? assignments.filter(item => item.JOB_ID === job.JOB_ID) : []
   const [deleteWarning, setDeleteWarning] = useState('')
@@ -179,14 +179,14 @@ export function JobEditor({ trial = false, job, defaultLayer, workflowName, assi
       <div className="modal-header"><div><h2>{job ? 'Edit job' : 'Create job'}</h2><p>{workflowName ? `Create and append to ${workflowName}.` : 'Reusable executable configuration.'}{job && jobAssignments.length > 1 ? ` Changes apply to all ${jobAssignments.length} workflows using this job.` : ''}</p></div><button className="modal-close" type="button" disabled={saving} aria-label="Close dialog" onClick={onClose}>×</button></div>
       {error && <div className="alert error">{error}</div>}
       {deleteWarning && <div className={`alert ${jobAssignments.length ? 'warning' : 'error'}`}>{deleteWarning}</div>}
-      <div className="form-grid two"><div className="form-field"><label htmlFor="job-name">Job name</label><input id="job-name" required value={form.jobName} onChange={event => update('jobName', event.target.value)} /></div><div className="form-field"><label htmlFor="job-type">Job type</label><select id="job-type" disabled={trial} value={form.jobType} onChange={event => update('jobType', event.target.value)}><option value="SQL">SQL</option><option value="DBT">DBT</option><option value="COMMAND">Command</option></select></div></div>
+      <div className="form-grid two"><div className="form-field"><label htmlFor="job-name">Job name</label><input id="job-name" required value={form.jobName} onChange={event => update('jobName', event.target.value)} /></div><div className="form-field"><label htmlFor="job-type">Job type</label><select id="job-type" disabled={trial && !allowJobTypeChange} value={form.jobType} onChange={event => update('jobType', event.target.value)}><option value="SQL">SQL</option><option value="DBT">DBT</option><option value="COMMAND" disabled={trial}>Command</option></select></div></div>
       <div className="form-field"><label htmlFor="job-layer">Job layer</label><select id="job-layer" value={form.jobLayer} onChange={event => update('jobLayer', event.target.value)}>{['RAW', 'SDL', 'EDV', 'BDL', 'GENERAL'].map(layer => <option key={layer}>{layer}</option>)}</select></div>
       <div className="form-field"><label>Description</label><textarea rows="2" value={form.description} onChange={event => update('description', event.target.value)} /></div>
       {form.jobType === 'SQL' && <div className="form-field"><label htmlFor="job-sql">SQL command</label><textarea id="job-sql" required rows="5" value={form.sqlCommand} onChange={event => update('sqlCommand', event.target.value)} /></div>}
       {form.jobType === 'COMMAND' && <div className="form-field"><label>Command line</label><textarea required rows="4" value={form.commandLine} onChange={event => update('commandLine', event.target.value)} /></div>}
       {form.jobType === 'DBT' && <><div className="form-field"><label>DBT command</label><textarea required rows="4" value={form.dbtCommand} onChange={event => update('dbtCommand', event.target.value)} /></div><div className="form-grid two"><div className="form-field"><label>DBT target</label><input value={form.dbtTarget} onChange={event => update('dbtTarget', event.target.value)} /></div><div className="form-field"><label>DBT workspace</label><input value={form.dbtWorkspace} onChange={event => update('dbtWorkspace', event.target.value)} /></div></div><div className="form-field"><label>DBT project FQN</label><input value={form.dbtProjectFqn} onChange={event => update('dbtProjectFqn', event.target.value)} /></div></>}
       {!trial && form.jobType !== 'COMMAND' && <CommandPreview definition={form} />}
-      <div className="form-grid two"><div className="form-field"><label>Timeout seconds</label><input type="number" min="1" value={form.timeoutSeconds} onChange={event => update('timeoutSeconds', event.target.value)} /></div><div className="toggle-row"><label><input type="checkbox" checked={form.enabled} onChange={event => update('enabled', event.target.checked)} /> Job enabled</label></div></div>
+      <div className="toggle-row"><label><input type="checkbox" checked={form.enabled} onChange={event => update('enabled', event.target.checked)} /> Job enabled</label></div>
       <div className="modal-actions">{job && !trial && <button className="button danger orchestration-delete" type="button" disabled={saving} onClick={requestDelete}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}<button className="button" type="button" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save job'}</button></div>
     </form>
   </EditorDialog>

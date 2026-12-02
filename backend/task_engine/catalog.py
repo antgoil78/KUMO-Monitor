@@ -83,7 +83,9 @@ def compile_catalog(body):
                     dict(workflowType='DBT',dbtCommand=job.get('DBT_COMMAND'),dbtProjectFqn=job.get('DBT_PROJECT_FQN') or DBT_PROJECT_TEMPLATE,dbtTarget=job.get('DBT_TARGET') or DBT_TARGET_TEMPLATE))
                 content=dict(type=job['JOB_TYPE'],command=command)
             ordered.append(dict(key=job['JOB_ID'],name=job['JOB_NAME'],description=job.get('DESCRIPTION') or '',layer=job.get('JOB_LAYER') or 'GENERAL',
-                enabled=bool(job.get('IS_ENABLED')),timeoutSeconds=int(job['TIMEOUT_SECONDS'] if job.get('TIMEOUT_SECONDS') is not None else 21600 if business_enabled() else 60),**content))
+                # Business jobs inherit Snowflake's statement timeout. Keep
+                # bounded timeouts for the isolated SELECT-only prototype.
+                enabled=bool(job.get('IS_ENABLED')),timeoutSeconds=0 if business_enabled() else int(job.get('TIMEOUT_SECONDS') or 60),**content))
             remaining.remove(rule);parent=job['JOB_ID']
         node=dict(key=keys[identity],name=wf['WORKFLOW_NAME'],group=wf.get('WORKFLOW_GROUP') or '',description=wf.get('DESCRIPTION') or '',
             enabled=bool(wf.get('IS_ENABLED')),allow=not headers or bool(headers[0].get('PARENT_ID')) or headers[0].get('ALLOW') is not False,
@@ -230,6 +232,40 @@ class CatalogConfiguration:
                     for schedule in paused:Schedules.audit(conn,schedule,'PAUSED',actor,reason='Workflow disabled')
             return self.payload(conn,graph)
 
+    def create_workflow(self,body,actor):
+        identity=str(uuid.uuid4())
+        def mutate(raw):
+            fields={'revision','workflowName','workflowGroup','description','jobExecutionMode','enabled','entryJobId',
+                    'schedule','scheduleTimezone','scheduleEnabled','allowManualTrigger','allowExternalTrigger'}
+            if set(body)-fields:raise ValueError('Unknown workflow configuration fields')
+            values={}
+            for key,limit in [('workflowName',100),('workflowGroup',100),('description',2000)]:
+                value=body.get(key,'')
+                if not isinstance(value,str) or len(value.strip())>limit or (key=='workflowName' and not value.strip()):
+                    raise ValueError(f'{key} must contain '+('1' if key=='workflowName' else '0')+f'–{limit} characters')
+                values[key]=value.strip()
+            enabled=body.get('enabled',True);manual=body.get('allowManualTrigger',True)
+            if type(enabled) is not bool or type(manual) is not bool:raise ValueError('Workflow enabled and manual trigger flags must be boolean')
+            mode=body.get('jobExecutionMode','SEQUENTIAL')
+            if mode not in ('SEQUENTIAL','PARALLEL'):raise ValueError('Job execution must be SEQUENTIAL or PARALLEL')
+            if body.get('schedule') not in (None,'') or body.get('scheduleEnabled',False) is not False:
+                raise ValueError('Create workflow schedules from Monitor after saving the workflow')
+            if body.get('allowExternalTrigger',False) is not False:raise ValueError('External triggers are not supported')
+            timezone=body.get('scheduleTimezone','UTC')
+            if not isinstance(timezone,str) or not timezone.strip() or len(timezone)>100:raise ValueError('Supply a schedule timezone')
+            raw['workflows'].append(dict(WORKFLOW_ID=identity,WORKFLOW_NAME=values['workflowName'],WORKFLOW_GROUP=values['workflowGroup'],
+                DESCRIPTION=values['description'],JOB_EXECUTION_MODE=mode,IS_ENABLED=enabled,ALLOW_MANUAL_TRIGGER=manual,
+                ALLOW_EXTERNAL_TRIGGER=False,SCHEDULE=None,SCHEDULE_TIMEZONE=timezone.strip(),IS_SCHEDULE_ENABLED=False,
+                CREATED_BY=str(actor)[:256],UPDATED_BY=str(actor)[:256]))
+            raw['raw_records'].append(dict(WORKFLOW_ID=identity,JOB_ID=None,PARENT_ID=None,TRIGGER_TYPE=None,
+                SUCCESS=None,WARNING=None,ERROR=None,SQL=None,ALLOW=True,PARENT_MUST_BE_NEWER=False))
+            entry=body.get('entryJobId')
+            if entry not in (None,''):
+                if not isinstance(entry,str):raise ValueError('Supply an entry job ID')
+                self.assign_jobs(raw,identity,[entry])
+        result=self.change(body,actor,mutate)
+        return dict(result,workflowId=identity)
+
     def workflow(self,identity,body,actor):
         def mutate(raw):
             row=next((w for w in raw['workflows'] if w['WORKFLOW_ID']==identity),None)
@@ -258,14 +294,64 @@ class CatalogConfiguration:
                 if key in body:row[target]=body[key]
             if type(row['IS_ENABLED']) is not bool or row['JOB_TYPE'] not in ('SQL','DBT','COMMAND'):raise ValueError('Invalid job type or enabled flag')
             if 'timeoutSeconds' in body:
-                value=body['timeoutSeconds']
-                if isinstance(value,bool) or not str(value).isdigit() or not 1<=int(value)<=86400:raise ValueError('Timeout must be an integer from 1 to 86400 seconds')
-                row['TIMEOUT_SECONDS']=int(value)
+                raise ValueError('Job timeouts are managed by Snowflake STATEMENT_TIMEOUT_IN_SECONDS')
             if restricted:
                 if row['JOB_TYPE']!='SQL':raise ValueError('Changing a validated SQL job to another execution type requires a later migration')
                 normalize(dict(requestId='catalog-validation',jobs=[dict(key=identity,sql=row.get('SQL_COMMAND'),timeoutSeconds=int(row.get('TIMEOUT_SECONDS') or 60))]))
             row['UPDATED_BY']=str(actor)[:256]
         return self.change(body,actor,mutate)
+
+    @staticmethod
+    def assign_jobs(raw,identity,ids):
+        import orchestration_configuration as schema
+        catalog=local_catalog(raw)
+        if not any(w['WORKFLOW_ID']==identity for w in raw['workflows']):raise LookupError('Workflow not found')
+        if identity in catalog['invalidWorkflows']:raise ValueError('Resolve invalid workflow assignments first')
+        if (not isinstance(ids,list) or len(ids)>16 or any(not isinstance(i,str) for i in ids)
+                or len(set(ids))!=len(ids)):
+            raise ValueError('Supply up to 16 distinct job IDs per workflow')
+        known={j['JOB_ID'] for j in raw['jobs']}
+        if any(i not in known for i in ids):raise ValueError('Assigned job not found')
+        current={r['JOB_ID']:r for r in raw['raw_records'] if r['WORKFLOW_ID']==identity and r.get('JOB_ID')}
+        if not set(current).issubset(ids):raise ValueError('Removing job assignments is not supported yet')
+        for index,job in enumerate(ids):
+            row=current.get(job)
+            if row is None:
+                row=dict(WORKFLOW_ID=identity,JOB_ID=job,TRIGGER_TYPE='DEP',SUCCESS=None,WARNING=None,ERROR=None,
+                         SQL=None,ALLOW=True,PARENT_MUST_BE_NEWER=False)
+                raw['raw_records'].append(row)
+            row['PARENT_ID']=ids[index-1] if index else identity
+
+    def create_job(self,body,actor):
+        identity=str(uuid.uuid4())
+        def mutate(raw):
+            from workflow_commands import DBT_PROJECT_TEMPLATE,DBT_TARGET_TEMPLATE
+            fields={'revision','workflowId','jobName','description','jobType','jobLayer','enabled','sqlCommand',
+                    'dbtCommand','dbtTarget','dbtWorkspace','dbtProjectFqn','commandLine'}
+            if set(body)-fields:raise ValueError('Unknown job configuration fields')
+            kind=body.get('jobType','SQL');layer=body.get('jobLayer','GENERAL');enabled=body.get('enabled',True)
+            if kind not in ('SQL','DBT') or layer not in ('RAW','SDL','EDV','BDL','GENERAL') or type(enabled) is not bool:
+                raise ValueError('Supply a SQL or DBT job, a valid layer and a boolean enabled flag')
+            name=body.get('jobName');description=body.get('description','')
+            if not isinstance(name,str) or not 1<=len(name.strip())<=100:raise ValueError('Job name must contain 1–100 characters')
+            if not isinstance(description,str) or len(description)>2000:raise ValueError('Description must contain at most 2000 characters')
+            command=(dict(workflowType='SQL',sqlCommand=body.get('sqlCommand')) if kind=='SQL' else
+                     dict(workflowType='DBT',dbtCommand=body.get('dbtCommand'),dbtProjectFqn=body.get('dbtProjectFqn') or DBT_PROJECT_TEMPLATE,
+                          dbtTarget=body.get('dbtTarget') or DBT_TARGET_TEMPLATE))
+            content=dict(command=command,type=kind) if business_enabled() else dict(sql=body.get('sqlCommand'),type=kind)
+            normalize(dict(requestId='new-job-validation',jobs=[dict(key=identity,timeoutSeconds=0 if business_enabled() else 60,**content)]))
+            raw['jobs'].append(dict(JOB_ID=identity,JOB_NAME=name.strip(),DESCRIPTION=description.strip(),JOB_TYPE=kind,JOB_LAYER=layer,
+                IS_ENABLED=enabled,SQL_COMMAND=command.get('sqlCommand'),DBT_COMMAND=command.get('dbtCommand'),
+                DBT_PROJECT_FQN=command.get('dbtProjectFqn'),DBT_TARGET=command.get('dbtTarget'),DBT_WORKSPACE=body.get('dbtWorkspace') or None,
+                COMMAND_LINE=None,TIMEOUT_SECONDS=None,CREATED_BY=str(actor)[:256],UPDATED_BY=str(actor)[:256]))
+            if 'workflowId' in body and body['workflowId'] is not None:
+                workflow=body['workflowId']
+                if not isinstance(workflow,str) or not workflow:raise ValueError('Supply a workflow ID')
+                import orchestration_configuration as schema
+                assigned=[j['JOB_ID'] for j in schema.assignments(local_catalog(raw)) if j['WORKFLOW_ID']==workflow]
+                self.assign_jobs(raw,workflow,[*assigned,identity])
+        result=self.change(body,actor,mutate)
+        return dict(result,jobId=identity)
 
     def dependencies(self,body,actor):
         def mutate(raw):
@@ -282,13 +368,13 @@ class CatalogConfiguration:
 
     def orders(self,body,actor):
         def mutate(raw):
-            import orchestration_configuration as schema
-            catalog=local_catalog(raw);existing=schema.assignments(catalog);seen=set()
-            for order in body.get('orders',[]):
-                identity=order['workflowId'];ids=order['jobIds'];current=[j['JOB_ID'] for j in existing if j['WORKFLOW_ID']==identity]
-                if identity in seen or len(ids)!=len(current) or set(ids)!=set(current):raise ValueError('Reorder existing jobs only')
+            orders=body.get('orders');seen=set()
+            if not isinstance(orders,list):raise ValueError('Supply workflow job orders')
+            for order in orders:
+                if not isinstance(order,dict) or set(order)!={'workflowId','jobIds'} or not isinstance(order['workflowId'],str):
+                    raise ValueError('Supply a workflow ID and job IDs for each order')
+                identity=order['workflowId']
+                if identity in seen:raise ValueError('Supply each workflow only once')
                 seen.add(identity)
-                for index,job in enumerate(ids):
-                    row=next(r for r in raw['raw_records'] if r['WORKFLOW_ID']==identity and r['JOB_ID']==job)
-                    row['PARENT_ID']=ids[index-1] if index else identity
+                self.assign_jobs(raw,identity,order['jobIds'])
         return self.change(body,actor,mutate)

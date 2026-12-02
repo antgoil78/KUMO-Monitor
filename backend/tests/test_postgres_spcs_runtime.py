@@ -139,7 +139,7 @@ class BusinessPostgresTests(unittest.TestCase):
         self.assertEqual(row['run']['jobs'][0]['type'],'DBT')
         self.assertEqual(self.monitor.log(self.ids['DBT workflow'],row['run']['runId'])['history']['WORKFLOW_TYPE'],'DBT')
         self.assertEqual(self.store.read(run)['jobs'][0]['snapshot']['command'],dbt_command() | {'dbtCommand':'dbt build'})
-        self.assertEqual(self.store.read(run)['jobs'][0]['snapshot']['timeoutSeconds'],21600)
+        self.assertEqual(self.store.read(run)['jobs'][0]['snapshot']['timeoutSeconds'],0)
         self.assertEqual(len(tasks.executions),1);self.assertEqual(len(tasks.drops),1)
 
     def test_readiness_requires_database_master_and_both_process_heartbeats(self):
