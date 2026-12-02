@@ -42,6 +42,8 @@ def digest(ddl):
 
 
 def upgrade(cursor, apply=False):
+    if apply and not (DDL/'MONITOR_APP/tasks/TASK_ORCH_DISPATCH.sql').is_file():
+        raise ValueError('Stream-dispatch installation is retired; use the PostgreSQL orchestration engine')
     def query(sql, params=()):
         cursor.execute(sql, params)
         return cursor.fetchall()
