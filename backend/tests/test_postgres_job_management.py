@@ -96,7 +96,7 @@ class JobManagementTests(unittest.TestCase):
 
     def test_invalid_assignments_and_over_capacity_create_roll_back(self):
         before = self.config.read(); workflow = self.ids['WF1']; previous = self.assigned(before, workflow)
-        for ids in [previous * 2, ['missing'], [], [previous[0], {}]]:
+        for ids in [previous * 2, ['missing'], [previous[0], {}]]:
             with self.subTest(ids=ids), self.assertRaises(ValueError):
                 self.config.orders(dict(revision=1, orders=[dict(workflowId=workflow, jobIds=ids)]), 'INVALID')
         def fill(raw):

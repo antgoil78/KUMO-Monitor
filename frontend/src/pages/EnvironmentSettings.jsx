@@ -127,6 +127,7 @@ export default function EnvironmentSettings({ embedded = false }) {
     {embedded && <div className="settings-parameters-heading"><div><h2>Environment &amp; system</h2><p>Maintain table-backed configuration for this KUMO instance.</p></div><button className="button primary" type="button" onClick={addParameter} disabled={saving}>+ Add parameter</button></div>}
 
     <div className="parameter-tabs" role="tablist">{groups.map(group => <button key={group.key} role="tab" aria-selected={activeGroup === group.key} onClick={() => setActiveGroup(group.key)}>{group.label}<span>{rows.filter(row => row.parameterGroup === group.key).length}</span></button>)}</div>
+    {activeGroup === 'ENVIRONMENT' && <p className="form-help">Use [KEY] in job commands, or '[KEY]' for string values. After renaming a key, update its command references yourself. Routing roles stay with their parameters.</p>}
     {error && <div className="alert error">{error}</div>}
     {notice && <div className="alert info">{notice}</div>}
 
@@ -135,7 +136,7 @@ export default function EnvironmentSettings({ embedded = false }) {
         <thead><tr><th>Active</th><th>Key</th><th>Value</th><th>Type</th><th>Description</th><th>Secret</th><th /></tr></thead>
         <tbody>{visibleRows.map(row => <tr key={row._key} className={row._new ? 'parameter-new-row' : ''}>
           <td className="parameter-check"><input type="checkbox" checked={Boolean(row.activeFl)} onChange={event => patch(row._key, 'activeFl', event.target.checked)} /></td>
-          <td><input value={row.parameterKey || ''} placeholder="PARAMETER_KEY" onChange={event => patch(row._key, 'parameterKey', event.target.value.toUpperCase())} /></td>
+          <td><input value={row.parameterKey || ''} title={row.parameterRole ? `Routing role: ${row.parameterRole}` : undefined} aria-label={`Parameter key ${row._originalKey || 'new'}`} placeholder="PARAMETER_KEY" onChange={event => patch(row._key, 'parameterKey', event.target.value.toUpperCase())} />{row.parameterRole && <small className="form-help">Routing role: {row.parameterRole}</small>}</td>
           <td><div className="parameter-value-field"><input type={row.isSecret && !visibleSecrets.has(row._key) ? 'password' : 'text'} value={row.parameterValue || ''} placeholder="Value" onChange={event => patch(row._key, 'parameterValue', event.target.value)} />{row.isSecret && <button type="button" onClick={() => toggleSecret(row._key)}>{visibleSecrets.has(row._key) ? 'Hide' : 'Show'}</button>}</div></td>
           <td><select value={row.valueType || 'STRING'} onChange={event => patch(row._key, 'valueType', event.target.value)}>{valueTypes.map(type => <option key={type}>{type}</option>)}</select></td>
           <td><input value={row.description || ''} placeholder="Description" onChange={event => patch(row._key, 'description', event.target.value)} /></td>

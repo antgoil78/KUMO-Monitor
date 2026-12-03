@@ -30,15 +30,22 @@ def identifier_path(value, parts=3):
 
 def load_environment(cursor, table, raw_schema='RAW_LIM'):
     table = identifier_path(table)
-    cursor.execute(f"SELECT PARAMETER_KEY, CASE WHEN IS_SECRET THEN NULL ELSE PARAMETER_VALUE END AS PARAMETER_VALUE, ACTIVE_FL, IS_SECRET, VALUE_TYPE FROM {table} WHERE INSTANCE_NAME = 'DEFAULT' AND PARAMETER_GROUP = 'ENVIRONMENT'")
+    cursor.execute(f"SELECT PARAMETER_KEY, CASE WHEN IS_SECRET THEN NULL ELSE PARAMETER_VALUE END AS PARAMETER_VALUE, ACTIVE_FL, IS_SECRET, VALUE_TYPE, GET(OBJECT_CONSTRUCT(*), 'PARAMETER_ROLE')::VARCHAR AS PARAMETER_ROLE FROM {table} WHERE INSTANCE_NAME = 'DEFAULT' AND PARAMETER_GROUP = 'ENVIRONMENT'")
     rows = cursor.fetchall()
     if len({row['PARAMETER_KEY'] for row in rows}) != len(rows):
         raise ValueError('Duplicate environment parameter')
-    values, add_raw = {}, not any(row['PARAMETER_KEY'] == 'RAW_SCHEMA' for row in rows)
+    roles = {}
+    for row in rows:
+        role = row.get('PARAMETER_ROLE')
+        if role:
+            if role in roles:
+                raise ValueError('Duplicate environment parameter role: ' + role)
+            roles[role] = row
+    values, add_raw = {}, 'RAW_SCHEMA' not in roles and not any(row['PARAMETER_KEY'] == 'RAW_SCHEMA' for row in rows)
     if add_raw:
         rows.append(dict(PARAMETER_KEY='RAW_SCHEMA', PARAMETER_VALUE=identifier_path(raw_schema, 1), ACTIVE_FL=True, IS_SECRET=False, VALUE_TYPE='STRING'))
     for key in KEYS:
-        row = next((row for row in rows if row['PARAMETER_KEY'] == key), {})
+        row = roles.get(key, next((row for row in rows if row['PARAMETER_KEY'] == key), {}))
         value = row.get('PARAMETER_VALUE')
         if not row.get('ACTIVE_FL') or row.get('IS_SECRET') or row.get('VALUE_TYPE') != 'STRING' or not isinstance(value, str):
             raise ValueError('Missing or invalid environment parameter: ' + key)
@@ -56,7 +63,7 @@ def render_procedure(item, environment, table):
     signature = name + item['signature']
     header = header.replace(item['name'], name, 1)
     body = body.replace('KUMO_DEV.MONITOR_META.SP_GET_ENVIRONMENT', environment['DATABASE'] + '.' + environment['META_SCHEMA'] + '.SP_GET_ENVIRONMENT')
-    if name.endswith('.SP_GET_ENVIRONMENT'):
+    if name.endswith(('.SP_GET_ENVIRONMENT', '.SP_RESOLVE_WORKFLOW_COMMAND')):
         body = re.sub(r"var parameterTable = '[^']+';", "var parameterTable = '" + table + "';", body)
     return signature, header + '\nAS $$' + body + '$$'
 

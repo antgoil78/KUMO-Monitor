@@ -78,7 +78,7 @@ function JobCatalogTable({ jobs, onEdit, onCreate, trial }) {
   </div>
 }
 
-export function WorkflowEditor({ trial = false, workflow, groups, jobs, assignments, saving, error, onClose, onSave, onDelete }) {
+export function WorkflowEditor({ trial = false, canDelete = !trial, workflow, groups, jobs, assignments, dependencyRows = [], saving, error, onClose, onSave, onDelete }) {
   const existingJobs = workflow ? assignments.filter(item => item.WORKFLOW_ID === workflow.WORKFLOW_ID).sort((a, b) => a.JOB_SEQUENCE - b.JOB_SEQUENCE).map(item => item.JOB_ID) : []
   const initialGroup = String(workflow?.WORKFLOW_GROUP || '')
   const [form, setForm] = useState({
@@ -107,6 +107,14 @@ export function WorkflowEditor({ trial = false, workflow, groups, jobs, assignme
     if (existingJobs.length) {
       setConfirmDelete(false)
       setDeleteWarning(`This workflow cannot be deleted because it contains ${existingJobs.length} ${existingJobs.length === 1 ? 'job' : 'jobs'}. Remove every job and save the workflow first.`)
+      return
+    }
+    const byId = new Map(dependencyRows.map(row => [row.id, row]))
+    const linked = dependencyRows.some(row => !row.jobId && row.parentId &&
+      (row.workflowId === workflow.WORKFLOW_ID || byId.get(row.parentId)?.workflowId === workflow.WORKFLOW_ID))
+    if (linked) {
+      setConfirmDelete(false)
+      setDeleteWarning('Remove every parent and child workflow dependency before deleting this workflow.')
       return
     }
     if (!confirmDelete) {
@@ -145,12 +153,12 @@ export function WorkflowEditor({ trial = false, workflow, groups, jobs, assignme
       </div>
       {!workflow && <div className="form-field"><label htmlFor="workflow-entry-job">Entry job</label><select id="workflow-entry-job" value={form.entryJobId} onChange={event => update('entryJobId', event.target.value)}><option value="">Add the first job later</option>{jobs.map(job => <option key={job.JOB_ID} value={job.JOB_ID}>{job.JOB_NAME}</option>)}</select><small className="form-help">Optional. The first assigned job always has this workflow as its parent.</small></div>}
       {workflow && <div className="form-field"><label>Assigned jobs</label><div className="orchestration-fixed-value">{existingJobs.length} jobs</div><small className="form-help">Add jobs and change their order directly on the Workflow page.</small></div>}
-      <div className="modal-actions">{workflow && !trial && <button className="button danger orchestration-delete" type="button" disabled={saving} onClick={requestDelete}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}<button className="button" type="button" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save workflow'}</button></div>
+      <div className="modal-actions">{workflow && canDelete && <button className="button danger orchestration-delete" type="button" disabled={saving} onClick={requestDelete}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}<button className="button" type="button" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save workflow'}</button></div>
     </form>
   </EditorDialog>
 }
 
-export function JobEditor({ trial = false, allowJobTypeChange = false, job, defaultLayer, workflowName, assignments, saving, error, onClose, onSave, onDelete }) {
+export function JobEditor({ trial = false, canDelete = !trial, allowJobTypeChange = false, job, defaultLayer, workflowName, assignments, saving, error, onClose, onSave, onDelete }) {
   const [form, setForm] = useState({
     jobName: job?.JOB_NAME || '', description: job?.DESCRIPTION || '', jobType: job?.JOB_TYPE || 'SQL', jobLayer: job?.JOB_LAYER || defaultLayer || 'GENERAL',
     sqlCommand: job?.SQL_COMMAND || '', dbtCommand: job?.DBT_COMMAND || '', commandLine: job?.COMMAND_LINE || '',
@@ -187,7 +195,7 @@ export function JobEditor({ trial = false, allowJobTypeChange = false, job, defa
       {form.jobType === 'DBT' && <><div className="form-field"><label>DBT command</label><textarea required rows="4" value={form.dbtCommand} onChange={event => update('dbtCommand', event.target.value)} /></div><div className="form-grid two"><div className="form-field"><label>DBT target</label><input value={form.dbtTarget} onChange={event => update('dbtTarget', event.target.value)} /></div><div className="form-field"><label>DBT workspace</label><input value={form.dbtWorkspace} onChange={event => update('dbtWorkspace', event.target.value)} /></div></div><div className="form-field"><label>DBT project FQN</label><input value={form.dbtProjectFqn} onChange={event => update('dbtProjectFqn', event.target.value)} /></div></>}
       {!trial && form.jobType !== 'COMMAND' && <CommandPreview definition={form} />}
       <div className="toggle-row"><label><input type="checkbox" checked={form.enabled} onChange={event => update('enabled', event.target.checked)} /> Job enabled</label></div>
-      <div className="modal-actions">{job && !trial && <button className="button danger orchestration-delete" type="button" disabled={saving} onClick={requestDelete}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}<button className="button" type="button" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save job'}</button></div>
+      <div className="modal-actions">{job && canDelete && <button className="button danger orchestration-delete" type="button" disabled={saving} onClick={requestDelete}>{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}<button className="button" type="button" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save job'}</button></div>
     </form>
   </EditorDialog>
 }
@@ -251,7 +259,7 @@ export function JobCatalog() {
     setSaving(true)
     setSaveError('')
     try {
-      await configurationApiClient.deleteOrchestrationJob(editing.JOB_ID)
+      await configurationApiClient.deleteOrchestrationJob(editing.JOB_ID, trial ? { revision: catalog.revision } : undefined)
       setEditorOpen(false)
       setEditing(null)
       setEditorDefaults({})
@@ -277,6 +285,6 @@ export function JobCatalog() {
     {loading && !catalog && <LoadingState>Loading orchestration catalog…</LoadingState>}
     {catalog && rows.length === 0 && <div className="soft-empty">No jobs have been created.</div>}
     {catalog && rows.length > 0 && <JobCatalogTable trial={trial} jobs={catalog.jobs} onEdit={record => openEditor(record)} onCreate={layer => openEditor(null, { jobLayer: layer })} />}
-    {editorOpen && <JobEditor trial={trial} key={editing?.JOB_ID || `new-job-${editorDefaults.jobLayer || 'general'}`} job={editing} defaultLayer={editorDefaults.jobLayer} assignments={catalog?.assignments || []} saving={saving} error={saveError} onClose={() => setEditorOpen(false)} onSave={save} onDelete={remove} />}
+    {editorOpen && <JobEditor trial={trial} canDelete={!trial || catalog?.catalogScope === 'ALL'} key={editing?.JOB_ID || `new-job-${editorDefaults.jobLayer || 'general'}`} job={editing} defaultLayer={editorDefaults.jobLayer} assignments={catalog?.assignments || []} saving={saving} error={saveError} onClose={() => setEditorOpen(false)} onSave={save} onDelete={remove} />}
   </section>
 }

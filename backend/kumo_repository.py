@@ -201,7 +201,8 @@ def load_application_parameters(instance_name="DEFAULT"):
         f"""
         SELECT INSTANCE_NAME, PARAMETER_GROUP, PARAMETER_KEY, PARAMETER_VALUE,
                VALUE_TYPE, DESCRIPTION, IS_SECRET, ACTIVE_FL,
-               CREATED_DTTM, CREATED_BY, UPDATED_DTTM, UPDATED_BY
+               CREATED_DTTM, CREATED_BY, UPDATED_DTTM, UPDATED_BY,
+               GET(OBJECT_CONSTRUCT(*), 'PARAMETER_ROLE')::VARCHAR AS PARAMETER_ROLE
           FROM {config.T_APPLICATION_PARAMETERS}
          WHERE INSTANCE_NAME = %(instance_name)s
          ORDER BY PARAMETER_GROUP, PARAMETER_KEY
@@ -212,6 +213,7 @@ def load_application_parameters(instance_name="DEFAULT"):
         "instanceName": row.get("INSTANCE_NAME"),
         "parameterGroup": row.get("PARAMETER_GROUP"),
         "parameterKey": row.get("PARAMETER_KEY"),
+        "parameterRole": row.get("PARAMETER_ROLE"),
         "parameterValue": row.get("PARAMETER_VALUE"),
         "valueType": row.get("VALUE_TYPE"),
         "description": row.get("DESCRIPTION") or "",

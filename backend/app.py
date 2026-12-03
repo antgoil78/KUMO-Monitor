@@ -54,7 +54,7 @@ def _ensure_environment():
                 raise ValueError("Set KUMO_ENVIRONMENT_TABLE to the full environment parameter table path")
             config.apply_environment(sf.query(
                 f"SELECT PARAMETER_KEY, CASE WHEN IS_SECRET THEN NULL ELSE PARAMETER_VALUE END AS PARAMETER_VALUE, "
-                f"VALUE_TYPE, ACTIVE_FL, IS_SECRET FROM {config.PARAMETER_STORE} "
+                f"VALUE_TYPE, ACTIVE_FL, IS_SECRET, GET(OBJECT_CONSTRUCT(*), 'PARAMETER_ROLE')::VARCHAR AS PARAMETER_ROLE FROM {config.PARAMETER_STORE} "
                 "WHERE INSTANCE_NAME = 'DEFAULT' AND PARAMETER_GROUP = 'ENVIRONMENT'",
                 force_service=True, include_context=False,
             ))
@@ -1977,9 +1977,9 @@ def delete_orchestration_workflow(workflow_id):
                 assigned_count = int(assigned.get("CNT") or 0)
                 if assigned_count:
                     return _json_error(f"This workflow cannot be deleted because it contains {assigned_count} job{'s' if assigned_count != 1 else ''}", 409)
-                children = sf.query_one_service(f"SELECT COUNT(*) AS CNT FROM {config.T_ORCHESTRATION_DEPENDENCY} WHERE PARENT_ID = %(workflow_id)s AND JOB_ID IS NULL", {"workflow_id": workflow_id})
+                children = sf.query_one_service(f"SELECT COUNT(*) AS CNT FROM {config.T_ORCHESTRATION_DEPENDENCY} WHERE JOB_ID IS NULL AND (PARENT_ID = %(workflow_id)s OR (WORKFLOW_ID = %(workflow_id)s AND PARENT_ID IS NOT NULL))", {"workflow_id": workflow_id})
                 if int(children.get('CNT') or 0):
-                    return _json_error('Remove dependent workflow relationships before deleting this workflow', 409)
+                    return _json_error('Remove every parent and child workflow dependency before deleting this workflow', 409)
                 from orchestration_engine import installed
                 if installed():
                     pending = sf.query_one_service(f"SELECT COUNT(*) AS CNT FROM {config.T_ORCHESTRATION_EXECUTION_LOG} WHERE WORKFLOW_ID = %(workflow_id)s AND JOB_ID IS NULL AND STATUS IN ('QUEUED','CLAIMED','RUNNING')", {'workflow_id': workflow_id})

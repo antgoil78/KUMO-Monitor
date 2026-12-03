@@ -13,7 +13,7 @@ from migration_support import ROOT
 class StageCommandMigrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.desired = (ROOT / 'snowflake' / migration.RESOLVER['file']).read_text()
+        cls.desired = (Path(__file__).parent / 'fixtures/workflow_resolver_before_generic.sql').read_text()
         cls.previous = cls.desired.replace(migration.STAGE_FUNCTION.replace('\\', '\\\\'), '', 1).replace(
             '!identifier(value) && !stageReference(value) &&', '!identifier(value) &&', 1)
 

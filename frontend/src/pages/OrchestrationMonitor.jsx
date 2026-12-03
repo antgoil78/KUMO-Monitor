@@ -10,6 +10,8 @@ import EditorDialog from '../components/EditorDialog.jsx'
 import ExecutionPlanDialog from '../components/ExecutionPlanDialog.jsx'
 import JobRecoveryDialog from '../components/JobRecoveryDialog.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
+import SortableHeader from '../components/SortableHeader.jsx'
+import { sortTableRows, dateSortValue, durationSortValue } from '../utils/tableSorting.js'
 import ActionIcon from '../components/ActionIcon.jsx'
 import TriggerPopover from '../components/TriggerPopover.jsx'
 import OrchestrationTimeline from '../components/OrchestrationTimeline.jsx'
@@ -233,6 +235,12 @@ function EnabledIndicator({ enabled, kind }) {
   return <span className={`om-enabled ${enabled ? 'enabled' : 'disabled'}`} role="img" aria-label={`${kind} ${enabled ? 'enabled' : 'disabled'}`} title={enabled ? 'Enabled' : 'Disabled'} />
 }
 
+function triggerSummary(workflow) {
+  const parents = workflow.configuredParents || []
+  return [parents.length === 1 ? `Parent ${parents[0].name}` : parents.length ? `${parents.length} parents` : '',
+    workflow.SCHEDULE && `Schedule${!workflow.IS_SCHEDULE_ENABLED ? ' (paused)' : !workflow.IS_ENABLED ? ' (disabled)' : ''}`].filter(Boolean).join(' · ')
+}
+
 function ConfiguredTriggers({ workflow, job }) {
   if (job) {
     if (job.runOnly) return <span className="om-muted">See execution history</span>
@@ -244,8 +252,7 @@ function ConfiguredTriggers({ workflow, job }) {
   }
   const parents = workflow.configuredParents || []
   if (!parents.length && !workflow.SCHEDULE) return <span className="om-muted">Not scheduled</span>
-  const summary = [parents.length === 1 ? `Parent ${parents[0].name}` : parents.length ? `${parents.length} parents` : '',
-    workflow.SCHEDULE && `Schedule${!workflow.IS_SCHEDULE_ENABLED ? ' (paused)' : !workflow.IS_ENABLED ? ' (disabled)' : ''}`].filter(Boolean).join(' · ')
+  const summary = triggerSummary(workflow)
   const scheduleState = !workflow.IS_SCHEDULE_ENABLED ? 'Paused' : !workflow.IS_ENABLED ? 'Workflow disabled' : 'Active'
   return <TriggerPopover name={workflow.WORKFLOW_NAME} summary={summary} icon={parents.length ? 'dag' : 'calendar'}>
     {!!parents.length && <section className="om-trigger-section"><h4>Parent triggers</h4>
@@ -374,6 +381,7 @@ export default function OrchestrationMonitor({ onNavigate, monitorState = null }
   const [status, setStatus] = useState(monitorState?.status || '')
   const [planningStatus, setPlanningStatus] = useState(monitorState?.planningStatus || '')
   const [group, setGroup] = useState(monitorState?.group || '')
+  const [sort, setSort] = useState(monitorState?.sort || { key: 'name', direction: 'asc' })
   const [expanded, setExpanded] = useState(() => new Set(monitorState?.expanded || []))
   const [view, setView] = useState(() => monitorState?.view || (new URLSearchParams(window.location.search).get('view') === 'timeline' ? 'timeline' : 'table'))
   const [timelineRefresh, setTimelineRefresh] = useState(0)
@@ -399,7 +407,39 @@ export default function OrchestrationMonitor({ onNavigate, monitorState = null }
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
-  const visible = useMemo(() => rows.filter(workflow => matches(workflow, search.trim().toLowerCase()) && (!status || (resultOf(workflow).status === 'NOT RUN' ? 'NO RUN' : resultOf(workflow).status) === status) && (workflow.source === 'POSTGRES' ? matchesActivity(workflow, planningStatus) : !planningStatus || workflow.planning?.status === planningStatus) && (!group || workflow.WORKFLOW_GROUP === group)), [rows, search, status, group, planningStatus])
+  const filtered = useMemo(() => rows.filter(workflow => matches(workflow, search.trim().toLowerCase()) && (!status || (resultOf(workflow).status === 'NOT RUN' ? 'NO RUN' : resultOf(workflow).status) === status) && (workflow.source === 'POSTGRES' ? matchesActivity(workflow, planningStatus) : !planningStatus || workflow.planning?.status === planningStatus) && (!group || workflow.WORKFLOW_GROUP === group)), [rows, search, status, group, planningStatus])
+
+  const columns = postgres ? [
+    { key: 'name', label: 'Workflow' }, { key: 'status', label: 'Status', hint: 'Active request statuses' },
+    { key: 'lastRun', label: 'Last run' }, { key: 'duration', label: 'Duration', hint: 'Last duration, or current duration when there is no completed run' },
+    { key: 'trigger', label: 'Trigger' }
+  ] : [
+    { key: 'name', label: 'Workflow / Job' }, { key: 'type', label: 'Type / Layer', hint: 'Assigned job count' },
+    { key: 'status', label: 'Status' }, { key: 'state', label: 'State' }, { key: 'lastRun', label: 'Last Run' },
+    { key: 'duration', label: 'Duration' }, { key: 'progress', label: 'Job progress' },
+    { key: 'schedule', label: 'Schedule' }, { key: 'nextRun', label: 'Next Run' }
+  ]
+  const visible = useMemo(() => sortTableRows(filtered, sort, (workflow, key) => {
+    const execution = executionOf(workflow)
+    const result = workflow.lastResult || {}
+    if (key === 'name') return workflow.WORKFLOW_NAME
+    if (key === 'status') return postgres ? planRequests(workflow).map(requestStatus).sort() : execution.status
+    if (key === 'lastRun') return dateSortValue(postgres ? result.start : execution.start)
+    if (key === 'duration') {
+      if (!postgres) return durationSortValue(execution, now)
+      const last = durationSortValue(result, now)
+      const running = planRequests(workflow).filter(request => request.start && !request.end)
+        .map(request => durationSortValue({ ...request, status: 'RUNNING' }, now)).filter(value => value != null)
+      return last ?? (running.length ? Math.max(...running) : null)
+    }
+    if (key === 'trigger') return triggerSummary(workflow)
+    if (key === 'state') return workflow.planning?.status
+    if (key === 'type') return workflow.jobs.filter(job => !job.runOnly).length
+    if (key === 'progress') return workflow.progress.total ? workflow.progress.percent ??
+      100 * (workflow.progress.succeeded + workflow.progress.failed + workflow.progress.skipped + (workflow.progress.cancelled || 0)) / workflow.progress.total : null
+    if (key === 'schedule') return workflow.IS_SCHEDULE_ENABLED ? workflow.SCHEDULE : null
+    return workflow.IS_SCHEDULE_ENABLED && workflow.IS_ENABLED ? dateSortValue(workflow.scheduler?.nextRun) : null
+  }, workflow => workflow.WORKFLOW_NAME), [filtered, sort, postgres, now])
 
   function toggle(id) {
     setExpanded(current => {
@@ -526,11 +566,11 @@ export default function OrchestrationMonitor({ onNavigate, monitorState = null }
         </span>
       </div>
       <div className="om-list-heading"><span>Workflow / Job hierarchy</span><div><button className="button" type="button" disabled={!visible.length} onClick={() => setExpanded(current => new Set([...current, ...visible.map(workflow => workflow.WORKFLOW_ID)]))}>Expand all</button><button className="button" type="button" disabled={!visible.length} onClick={() => setExpanded(new Set())}>Collapse all</button></div></div>
-      {view === 'timeline' ? <OrchestrationTimeline source={source} workflows={visible} expanded={expanded} onToggle={toggle} now={now} liveGeneratedAt={data.generatedAt} refreshVersion={timelineRefresh} onNavigate={onNavigate} initialState={monitorState?.timeline} monitorFilters={{ search, status, planningStatus, group, expanded: [...expanded] }} onWorkflowControls={workflowId => { setView('table'); setExpanded(current => new Set([...current, workflowId])) }} /> : <div className="om-table-wrap">
+      {view === 'timeline' ? <OrchestrationTimeline source={source} workflows={visible} expanded={expanded} onToggle={toggle} now={now} liveGeneratedAt={data.generatedAt} refreshVersion={timelineRefresh} onNavigate={onNavigate} initialState={monitorState?.timeline} monitorFilters={{ search, status, planningStatus, group, sort, expanded: [...expanded] }} onWorkflowControls={workflowId => { setView('table'); setExpanded(current => new Set([...current, workflowId])) }} /> : <div className="om-table-wrap">
         <table className={`om-table om-monitor-table${postgres ? ' om-compact-table' : ''}`}>
-          <caption className="visually-hidden">Live workflows with expandable jobs. Times are in Europe/Stockholm. {postgres ? 'Status shows requests from active execution plans. Last run shows the latest completed execution and its result.' : 'Each workflow and its jobs share the displayed execution.'}</caption>
+          <caption className="visually-hidden">Live workflows with expandable jobs. Columns sort workflows; jobs stay in execution order. Times are in Europe/Stockholm. {postgres ? 'Status shows requests from active execution plans. Last run shows the latest completed execution and its result.' : 'Each workflow and its jobs share the displayed execution.'}</caption>
           <colgroup>{postgres ? <><col className="om-name-col" /><col className="om-state-col" /><col className="om-last-col" /><col className="om-duration-col" /><col className="om-trigger-col" /></> : <><col className="om-name-col" /><col /><col /><col className="om-state-col" /><col /><col /><col /><col className="om-trigger-col" /><col className="om-next-col" /></>}</colgroup>
-          <thead><tr>{(postgres ? ['Workflow', 'Status', 'Last run', 'Duration', 'Trigger'] : ['Workflow / Job', 'Type / Layer', 'Status', 'State', 'Last Run', 'Duration', 'Job progress', 'Schedule', 'Next Run']).map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <thead><tr>{columns.map(column => <SortableHeader key={column.key} column={column} sort={sort} onSort={setSort} />)}</tr></thead>
           {visible.map(workflow => <WorkflowRows key={workflow.WORKFLOW_ID} workflow={workflow} onJobRecovery={() => setJobRecoverySelection(workflow.run.recoveryPlan)} onPlan={setPlanSelection} onCancelRequest={async id => { try { await api.cancelTaskPrototypeCascade(id); refresh() } catch (failure) { setSaveError(failure.message) } }} expanded={expanded.has(workflow.WORKFLOW_ID)} onToggle={() => toggle(workflow.WORKFLOW_ID)} onHistory={job => workflow.isUnassigned ? onNavigate('orchestrationJob') : onNavigate('orchestrationHistory', { workflowId: workflow.WORKFLOW_ID, workflowName: workflow.WORKFLOW_NAME, jobId: job?.JOB_ID || '', jobName: job?.JOB_NAME || '' })} onRun={(jobId, mode) => setRunSelection({ workflow, jobId, mode })} now={now} busy={saving || !data.runsEnabled} onRecover={() => recoverRun(workflow)} onState={job => changeState(workflow, job)} onSchedule={postgres && !workflow.scheduleAvailable && !workflow.IS_SCHEDULE_ENABLED ? undefined : () => toggleSchedule(workflow)} onEditSchedule={postgres && !workflow.scheduleAvailable && !workflow.scheduler?.id ? undefined : () => { setSaveError(''); setScheduleSelection(workflow) }} onCancel={postgres && workflow.canCancel && !workflow.cancelRequested ? async () => { try { await api.cancelTaskPrototypeCascade(workflow.cascadeId); refresh() } catch (failure) { setSaveError(failure.message) } } : undefined} onDag={job => openDetail(workflow, job, 'dag')} onLog={job => openDetail(workflow, job, 'log')} />)}
           {!visible.length && <tbody><tr><td colSpan={postgres ? 5 : 9} className="om-empty-jobs">{rows.length ? 'No workflows match your filters.' : 'No workflows configured. Add workflows and jobs on the Workflow page.'}</td></tr></tbody>}
         </table>

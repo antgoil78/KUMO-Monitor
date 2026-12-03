@@ -103,7 +103,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_saved_resolver_matches_the_maintained_javascript_source(self):
         path = next((ROOT / 'snowflake/ddl/KUMO_DEV/MONITOR_APP/procedures').glob('SP_RESOLVE_WORKFLOW_COMMAND__*.sql'))
-        expected = (ROOT / 'backend/migrations/workflow_command_resolver.js').read_text().replace('[DATABASE].[META_SCHEMA]', 'KUMO_DEV.MONITOR_META').strip()
+        expected = (ROOT / 'backend/migrations/workflow_command_resolver.js').read_text().replace('[ENVIRONMENT_TABLE]', 'KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS').strip()
         self.assertEqual(logical_body(path.read_text()).strip(), expected)
 
 

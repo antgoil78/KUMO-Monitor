@@ -118,7 +118,7 @@ def verify_existing(cursor, kind, name, desired):
 def parameter_plan(cursor, table_exists):
     rows = {}
     if table_exists:
-        cursor.execute(f"SELECT PARAMETER_KEY,PARAMETER_VALUE,VALUE_TYPE,ACTIVE_FL,IS_SECRET FROM {STORE} WHERE INSTANCE_NAME='DEFAULT' AND PARAMETER_GROUP='ENVIRONMENT'")
+        cursor.execute(f"SELECT PARAMETER_KEY,PARAMETER_VALUE,VALUE_TYPE,ACTIVE_FL,IS_SECRET, GET(OBJECT_CONSTRUCT(*), 'PARAMETER_ROLE')::VARCHAR AS PARAMETER_ROLE FROM {STORE} WHERE INSTANCE_NAME='DEFAULT' AND PARAMETER_GROUP='ENVIRONMENT'")
         rows = {row['PARAMETER_KEY']: row for row in cursor.fetchall()}
     for key, value in ENVIRONMENT.items():
         row = rows.get(key)

@@ -1071,3 +1071,46 @@ cancellation, batch continuation, quarantine and explicit repair without replay.
 its report distinguishes zero DEV dispatcher queries from the shared warehouse's
 state. A short quiet-window test does not replace an overnight/weekend soak.
 Real email delivery and an SPCS rollout are outside these fixture checks.
+
+### Generic command parameters and renamed routing keys
+
+Environment command parameters are table rows, with no whitelist of names.
+Add a `DEFAULT` / `ENVIRONMENT` string parameter and reference `[KEY]` in a job.
+Use `'[KEY]'` for string values; embedded quotes are escaped. Unquoted values
+must be identifiers, object paths, named stages or numbers. Missing, inactive,
+secret and empty referenced parameters fail preview and execution. Unused rows
+do not block SQL commands. Renaming a key does **not** rewrite saved commands;
+update those references yourself, including explicit dbt project/target templates.
+
+Routing parameters retain an internal `PARAMETER_ROLE` when their visible key
+changes. The eight existing routing roles still validate database, schema and
+dbt settings; custom parameters need no role. dbt's implicit project/target
+settings follow the roles. The resolver reads its deployment's configured
+parameter store directly and uses `CURRENT_DATABASE()` for its dbt destination
+check, without a DEV database literal in that check. `KUMO_ENVIRONMENT_TABLE`
+may still point to a separate configuration database.
+
+Apply the small schema/procedure migration before releasing the app or renaming
+built-in keys. Run separately against DEV and TST using their bootstrap table:
+
+```bash
+python backend/migrations/apply_generic_command_parameters.py \
+  --environment-table KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS
+# After reviewing the read-only plan, add --apply to install it.
+```
+
+The migration adds one nullable column, backfills routing roles on existing
+rows, and uses `CREATE OR REPLACE PROCEDURE ... COPY GRANTS` for only
+`SP_GET_ENVIRONMENT` and `SP_RESOLVE_WORKFLOW_COMMAND`. Unknown live procedure
+drift stops the migration before mutations. DDL commits separately; a partial
+failure can be retried. It does not execute business commands, change schedules,
+refresh other DDL, publish an image or update an SPCS service.
+
+The PostgreSQL catalog now supports deleting workflows and jobs. Before deleting
+a workflow, remove and save all its job assignments and every parent/child
+workflow dependency, pause enabled schedules, and finish outstanding executions.
+Unassignment keeps the reusable job definition. Before deleting a job, remove
+it from every workflow and finish outstanding executions that use it. Deletion
+requires the loaded catalog revision, records a new audited revision, and retains
+historical execution snapshots and paused schedule records. A deleted workflow's
+paused schedule cannot be resumed.

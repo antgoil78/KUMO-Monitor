@@ -6,6 +6,8 @@ import PageHeader from '../components/PageHeader.jsx'
 import EditorDialog from '../components/EditorDialog.jsx'
 import DagPreviewDialog from '../components/DagPreviewDialog.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
+import SortableHeader from '../components/SortableHeader.jsx'
+import { sortTableRows } from '../utils/tableSorting.js'
 import { JobEditor, WorkflowEditor } from './OrchestrationCatalog.jsx'
 import { moveJob, workflowJobIds } from '../utils/workflowOrder.js'
 import './OrchestrationMonitor.css'
@@ -42,6 +44,7 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
   const [expanded, setExpanded] = useState(() => new Set(workflowId ? [workflowId] : []))
   const [search, setSearch] = useState(workflowName)
   const openedInitial = useRef(false)
+  const [sort, setSort] = useState({ key: 'name', direction: 'asc' })
   const [group, setGroup] = useState('')
   const [state, setState] = useState('')
   const [dialog, setDialog] = useState(null)
@@ -59,9 +62,28 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
   const groups = useMemo(() => [...new Set(workflows.map(workflow => workflow.WORKFLOW_GROUP).filter(Boolean))].sort(), [workflows])
   const jobIds = workflowId => drafts[workflowId] || workflowJobIds(assignments, workflowId)
   const query = search.trim().toLowerCase()
-  const visible = workflows.filter(workflow => (!group || workflow.WORKFLOW_GROUP === group)
+  const filtered = workflows.filter(workflow => (!group || workflow.WORKFLOW_GROUP === group)
     && (!state || String(workflow.IS_ENABLED) === state)
     && (!query || [workflow.WORKFLOW_NAME, workflow.WORKFLOW_GROUP, ...jobIds(workflow.WORKFLOW_ID).map(id => jobById.get(id)?.JOB_NAME)].some(value => String(value || '').toLowerCase().includes(query))))
+
+  const parentName = workflow => {
+    const parentId = catalog.rows.find(row => row.id === workflow.WORKFLOW_ID)?.parentId
+    return workflowById.get(parentId)?.WORKFLOW_NAME || (parentId ? 'Unknown parent' : 'No parent')
+  }
+  const columns = [
+    { key: 'name', label: 'Workflow / Job' }, { key: 'type', label: 'Type / Layer', hint: 'Assigned job types and layers' },
+    { key: 'state', label: 'State' }, { key: 'schedule', label: 'Schedule / Command' }, { key: 'parent', label: 'Parent' }
+  ]
+  const visible = sortTableRows(filtered, sort, (workflow, key) => {
+    if (key === 'name') return workflow.WORKFLOW_NAME
+    if (key === 'type') return [...new Set(jobIds(workflow.WORKFLOW_ID).map(id => {
+      const job = jobById.get(id)
+      return `${job?.JOB_TYPE || ''} / ${job?.JOB_LAYER || 'GENERAL'}`
+    }))].sort()
+    if (key === 'state') return workflow.IS_ENABLED ? 'Enabled' : 'Disabled'
+    if (key === 'schedule') return workflow.SCHEDULE || (workflow.ALLOW_EXTERNAL_TRIGGER ? 'External trigger' : 'Manual trigger')
+    return parentName(workflow)
+  }, workflow => workflow.WORKFLOW_NAME)
 
   async function load() {
     setLoading(true); setError('')
@@ -140,8 +162,8 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
     if (saving) return
     setSaving(true); setDialogError('')
     try {
-      if (dialog.kind === 'workflow') await configurationApiClient.deleteOrchestrationWorkflow(dialog.record.WORKFLOW_ID)
-      else await configurationApiClient.deleteOrchestrationJob(dialog.record.JOB_ID)
+      if (dialog.kind === 'workflow') await configurationApiClient.deleteOrchestrationWorkflow(dialog.record.WORKFLOW_ID, trial ? { revision: catalog.revision } : undefined)
+      else await configurationApiClient.deleteOrchestrationJob(dialog.record.JOB_ID, trial ? { revision: catalog.revision } : undefined)
       setDialog(null); setMessage('Deleted successfully.'); await load()
     } catch (failure) { setDialogError(failure.message) }
     finally { setSaving(false) }
@@ -165,7 +187,7 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
       <div className="om-summary"><span><strong>{workflows.length}</strong> Workflows</span><span><strong>{jobs.length}</strong> Reusable jobs</span><span><strong>{workflows.reduce((total, workflow) => total + jobIds(workflow.WORKFLOW_ID).length, 0)}</strong> Job assignments</span><span className="om-total" aria-live="polite">Showing {visible.length} of {workflows.length} workflows</span></div>
       <div className="om-list-heading"><span>Workflow / Job hierarchy</span><div><button className="button" type="button" disabled={!visible.length} onClick={() => setExpanded(new Set(visible.map(workflow => workflow.WORKFLOW_ID)))}>Expand all</button><button className="button" type="button" disabled={!visible.length} onClick={() => setExpanded(new Set())}>Collapse all</button></div></div>
       {dirty && <div className="wa-save-bar" role="status"><span>Unsaved changes in {Object.keys(drafts).length} {Object.keys(drafts).length === 1 ? 'workflow' : 'workflows'}. Save or discard before editing definitions.</span><div><button className="button" type="button" disabled={saving} onClick={() => { setDrafts({}); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button><button className="button primary" type="button" disabled={busy} onClick={saveOrder}>{saving ? 'Saving…' : 'Save changes'}</button></div></div>}
-      <div className="om-table-wrap"><table className="om-table wa-table"><caption className="visually-hidden">Workflows with expandable jobs. Drag a job or use its move buttons to change order. Save changes to persist assignments and parent links.</caption><colgroup><col className="wa-name-col" /><col className="wa-type-col" /><col className="wa-state-col" /><col /><col className="wa-parent-col" /><col className="wa-order-col" /><col className="wa-actions-col" /></colgroup><thead><tr>{['Workflow / Job', 'Type / Layer', 'State', 'Schedule / Command', 'Parent', 'Order', 'Actions'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <div className="om-table-wrap"><table className="om-table wa-table"><caption className="visually-hidden">Workflows with expandable jobs. Drag a job or use its move buttons to change order. Columns sort workflows; jobs stay in execution order. Save changes to persist assignments and parent links.</caption><colgroup><col className="wa-name-col" /><col className="wa-type-col" /><col className="wa-state-col" /><col /><col className="wa-parent-col" /><col className="wa-order-col" /><col className="wa-actions-col" /></colgroup><thead><tr>{columns.map(column => <SortableHeader key={column.key} column={column} sort={sort} onSort={setSort} />)}<th scope="col">Order</th><th scope="col">Actions</th></tr></thead>
         {visible.map(workflow => {
           const id = workflow.WORKFLOW_ID, ids = jobIds(id), isExpanded = expanded.has(id)
           const locked = busy || catalog.invalidWorkflows?.includes(id)
@@ -186,7 +208,7 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
                   <th scope="row"><div className="om-job-name"><button className="wa-drag" type="button" draggable={!locked} disabled={locked} aria-label={`Drag ${job.JOB_NAME} to reorder`} title="Drag to reorder, or use the move buttons" onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', jobId); setDragging({ workflowId: id, jobId }) }} onDragEnd={() => { setDragging(null); setDropTarget(null) }}>⠿</button><span className="om-sequence">{String(position + 1).padStart(2, '0')}</span><div><strong>{job.JOB_NAME}</strong>{job.DESCRIPTION && <small>{job.DESCRIPTION}</small>}</div></div></th>
                   <td><span className="om-kind">{job.JOB_TYPE}</span><small>{job.JOB_LAYER || 'GENERAL'}</small></td><td><State enabled={job.IS_ENABLED} /></td><td><span className="wa-command" title={job.SQL_COMMAND || job.DBT_COMMAND || job.COMMAND_LINE || ''}>{job.SQL_COMMAND || job.DBT_COMMAND || job.COMMAND_LINE || '—'}</span></td><td><span className="om-dependency">{parentName}</span><small>{workflow.JOB_EXECUTION_MODE === 'PARALLEL' ? 'Workflow · Parallel job' : isEntry ? 'Workflow · First job' : 'Job parent'}</small></td>
                   <td><div className="wa-order"><button className="button" type="button" disabled={locked || position === 0} aria-label={`Move ${job.JOB_NAME} up in ${workflow.WORKFLOW_NAME}`} onClick={() => move(id, jobId, position - 1)}>↑</button><button className="button" type="button" disabled={locked || position === ids.length - 1} aria-label={`Move ${job.JOB_NAME} down in ${workflow.WORKFLOW_NAME}`} onClick={() => move(id, jobId, position + 1)}>↓</button></div></td>
-                  <td><div className="wa-actions">{job.JOB_TYPE === 'DBT' && <button className="button" type="button" disabled={busy || dirty} aria-label={`DAG Preview for ${job.JOB_NAME}`} onClick={() => open({ kind: 'preview', record: job })}>DAG Preview</button>}<button className="button" type="button" disabled={busy || dirty} aria-label={`Edit job ${job.JOB_NAME}`} onClick={() => open({ kind: 'job', record: job })}>Edit</button><button className="button wa-remove" type="button" disabled={trial || locked} aria-label={`Remove ${job.JOB_NAME} from ${workflow.WORKFLOW_NAME}`} title="Remove assignment; keep the reusable job" onClick={() => changeOrder(id, ids.filter(value => value !== jobId))}>×</button></div></td>
+                  <td><div className="wa-actions">{job.JOB_TYPE === 'DBT' && <button className="button" type="button" disabled={busy || dirty} aria-label={`DAG Preview for ${job.JOB_NAME}`} onClick={() => open({ kind: 'preview', record: job })}>DAG Preview</button>}<button className="button" type="button" disabled={busy || dirty} aria-label={`Edit job ${job.JOB_NAME}`} onClick={() => open({ kind: 'job', record: job })}>Edit</button><button className="button wa-remove" type="button" disabled={!canManageCatalog || locked} aria-label={`Remove ${job.JOB_NAME} from ${workflow.WORKFLOW_NAME}`} title="Remove assignment; keep the reusable job" onClick={() => changeOrder(id, ids.filter(value => value !== jobId))}>×</button></div></td>
                 </tr>
               })}
               {!ids.length && <tr><td colSpan={7} className="om-empty-jobs">No jobs assigned. <button className="button" type="button" disabled={!canManageCatalog || locked} onClick={() => open({ kind: 'assign', workflow })}>+ Add first job</button></td></tr>}
@@ -198,7 +220,7 @@ export default function WorkflowAdministration({ onNavigate, workflowId = '', wo
     </>}
     {dialog?.kind === 'preview' && <DagPreviewDialog definitionId={dialog.record.JOB_ID} name={dialog.record.JOB_NAME} orchestration onClose={() => setDialog(null)} />}
     {dialog?.kind === 'assign' && <AssignJob workflow={dialog.workflow} jobs={jobs} assigned={jobIds(dialog.workflow.WORKFLOW_ID)} busy={busy} canCreate={!dirty} onClose={() => setDialog(null)} onAdd={jobId => { const id = dialog.workflow.WORKFLOW_ID; changeOrder(id, [...jobIds(id), jobId]); setDialog(null) }} onCreate={() => open({ kind: 'job', workflow: dialog.workflow })} />}
-    {dialog?.kind === 'workflow' && <WorkflowEditor trial={trial} workflow={dialog.record} groups={groups} jobs={jobs} assignments={assignments} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
-    {dialog?.kind === 'job' && <JobEditor trial={trial} allowJobTypeChange={!dialog.record && canManageCatalog} job={dialog.record} workflowName={dialog.workflow?.WORKFLOW_NAME} assignments={assignments} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
+    {dialog?.kind === 'workflow' && <WorkflowEditor trial={trial} canDelete={canManageCatalog} workflow={dialog.record} groups={groups} jobs={jobs} assignments={assignments} dependencyRows={catalog?.rows || []} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
+    {dialog?.kind === 'job' && <JobEditor trial={trial} canDelete={canManageCatalog} allowJobTypeChange={!dialog.record && canManageCatalog} job={dialog.record} workflowName={dialog.workflow?.WORKFLOW_NAME} assignments={assignments} saving={saving} error={dialogError} onClose={() => !saving && setDialog(null)} onSave={saveDefinition} onDelete={deleteDefinition} />}
   </section>
 }

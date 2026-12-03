@@ -100,6 +100,25 @@ class EnvironmentConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "DBT_TARGET"):
             load_config()["apply_environment"](rows[:-1])
 
+    def test_all_routing_keys_can_be_renamed_without_changing_their_roles(self):
+        rows = environment_rows()
+        for row in rows:
+            row['PARAMETER_ROLE'] = row['PARAMETER_KEY']
+            row['PARAMETER_KEY'] = 'MY_' + row['PARAMETER_KEY']
+        settings = load_config()
+        with patch.dict(os.environ, {}, clear=True):
+            settings['apply_environment'](rows)
+        routed = settings['apply_environment'].__globals__
+        self.assertEqual(routed['T_HISTORY'], 'KUMO_DEV.MONITOR_META.WORKFLOW_HISTORY')
+        self.assertEqual(routed['DBT_TARGET'], 'kumo_DEV')
+        rows.append(dict(PARAMETER_KEY='DATABASE', PARAMETER_VALUE="A custom string", VALUE_TYPE='STRING', ACTIVE_FL=True, IS_SECRET=False))
+        with patch.dict(os.environ, {}, clear=True):
+            settings['apply_environment'](rows)
+        self.assertEqual(settings['apply_environment'].__globals__['DATABASE'], 'KUMO_DEV')
+        rows.append(dict(rows[0], PARAMETER_KEY='OTHER_DATABASE'))
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            settings['apply_environment'](rows)
+
     def test_old_routing_overrides_cannot_bypass_the_parameter_store(self):
         for setting, value in (("KUMO_DB", "ANOTHER_DB"), ("KUMO_SCHEMA", "OTHER_ENGINE"),
                                ("KUMO_RUN_LOG_TABLE", "KUMO_DEV.OTHER.RUN_LOG")):

@@ -59,7 +59,9 @@ export function configurationApi(source) {
     createOrchestrationJob: body => requestJson(`${prefix}/jobs`, { method: 'POST', body: JSON.stringify(body) }),
     createOrchestrationWorkflow: body => requestJson(`${prefix}/workflows`, { method: 'POST', body: JSON.stringify(body) }),
     updateOrchestrationWorkflow: (id, body) => requestJson(`${prefix}/workflows/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
-    updateOrchestrationJob: (id, body) => requestJson(`${prefix}/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) })
+    updateOrchestrationJob: (id, body) => requestJson(`${prefix}/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteOrchestrationWorkflow: (id, body) => requestJson(`${prefix}/workflows/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify(body) }),
+    deleteOrchestrationJob: (id, body) => requestJson(`${prefix}/jobs/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify(body) })
   }
 }
 

@@ -41,6 +41,7 @@ class TstWorkflowPromotionTests(unittest.TestCase):
                 ddl = source.read_text()
                 if name=='SP_RESOLVE_WORKFLOW_COMMAND':
                     if previous_resolver:
+                        ddl=(Path(__file__).parent / 'fixtures/workflow_resolver_before_generic.sql').read_text()
                         ddl=re.sub(r"    if \(definition.fullRefresh === true\) \{\n.*?\n    \}\n", '', ddl, flags=re.S)
                         # The approved historical body predates stage parameters too.
                         ddl=re.sub(r'^function stageReference\(value\).*\n', '', ddl, flags=re.M)

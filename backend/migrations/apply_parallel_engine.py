@@ -81,7 +81,7 @@ def run(apply=False, environment_table='KUMO_DEV.MONITOR_META.APPLICATION_PARAME
     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*){2}', environment_table):
         raise ValueError('Use a full unquoted environment table address')
     with connect() as conn, conn.cursor(DictCursor) as cursor:
-        cursor.execute(f"SELECT PARAMETER_KEY, PARAMETER_VALUE, VALUE_TYPE, ACTIVE_FL, IS_SECRET FROM {environment_table} "
+        cursor.execute(f"SELECT PARAMETER_KEY, PARAMETER_VALUE, VALUE_TYPE, ACTIVE_FL, IS_SECRET, GET(OBJECT_CONSTRUCT(*), 'PARAMETER_ROLE')::VARCHAR AS PARAMETER_ROLE FROM {environment_table} "
                        "WHERE INSTANCE_NAME = 'DEFAULT' AND PARAMETER_GROUP = 'ENVIRONMENT'")
         config.apply_environment(cursor.fetchall())
         warehouse = warehouse or config.DEFAULT_TASK_WAREHOUSE
