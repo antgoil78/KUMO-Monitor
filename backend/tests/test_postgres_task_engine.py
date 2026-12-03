@@ -389,12 +389,16 @@ class ApiTests(unittest.TestCase):
             service.return_value.workflow.side_effect=Conflict('Configuration changed; refresh')
             self.assertEqual(self.client.patch(self.integration.PREFIX+'/configuration/workflows/WF2',json={'revision':1}).status_code,409)
 
-    def test_postgres_monitor_history_and_log_never_bootstrap_or_refresh_snowflake(self):
+    def test_postgres_monitor_history_and_status_only_log_do_not_bootstrap_snowflake(self):
         with patch('task_engine.monitor.Monitor') as service:
-            for name in ['payload','history','log']:getattr(service.return_value,name).return_value=dict(ok=True)
+            for name in ['payload','history']:getattr(service.return_value,name).return_value=dict(ok=True)
+            service.return_value.log.return_value=dict(ok=True,runLog=[],modelProgress=[],testProgress=[],warnings={},
+                snowflakeLogContexts=[dict(runId='native-run',jobId='job',name='SQL job',type='SQL',shared=False)])
             self.assertEqual(self.client.get(self.integration.PREFIX+'/monitor').status_code,200)
             self.assertEqual(self.client.get(self.integration.PREFIX+'/history?limit=2').status_code,200)
-            self.assertEqual(self.client.get(self.integration.PREFIX+'/workflows/workflow/runs/run/log?jobId=job').status_code,200)
+            response=self.client.get(self.integration.PREFIX+'/workflows/workflow/runs/run/log?jobId=job&snowflake=false')
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json['snowflakeLogs']['status'],'NOT_REQUESTED')
             service.return_value.log.assert_called_once_with('workflow','run','job')
 
     def test_postgres_presence_stream_does_not_bootstrap_snowflake(self):
