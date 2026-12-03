@@ -88,7 +88,6 @@ export const api = {
   cancelTaskPrototypeCascade: id => requestJson(`/api/orchestration/task-engine/cascades/${id}/cancel`, { method: 'POST' }),
   retryTaskPrototypeDispatch: id => requestJson(`/api/orchestration/task-engine/cascades/${id}/retry-dispatch`, { method: 'POST' }),
   recoverTaskPrototypeRun: id => requestJson(`/api/orchestration/task-engine/runs/${id}/recover`, { method: 'POST' }),
-  retryTaskPrototypeWorkflow: (cascadeId, nodeId) => requestJson(`/api/orchestration/task-engine/cascades/${cascadeId}/nodes/${nodeId}/retry`, { method: 'POST' }),
   jobRecoveryPlan: (cascadeId, nodeId) => requestJson(`/api/orchestration/task-engine/cascades/${cascadeId}/nodes/${nodeId}/recovery-plan`),
   recoverWorkflowJobs: (cascadeId, nodeId, previewToken) => requestJson(`/api/orchestration/task-engine/cascades/${cascadeId}/nodes/${nodeId}/recover-jobs`, { method: 'POST', body: JSON.stringify({ previewToken }) }),
   createTaskPrototypeSchedule: body => requestJson('/api/orchestration/task-engine/schedules', { method: 'POST', body: JSON.stringify(body) }),

@@ -10,6 +10,7 @@ import uuid
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from task_engine.job_recovery import preview,recover
 from task_engine.catalog import import_catalog,CatalogConfiguration,compile_catalog
 from task_engine.dependencies import Graphs,DependencyWorker
 from task_engine.monitor import Monitor,execution_scope
@@ -528,11 +529,12 @@ class PostgresMonitorTests(unittest.TestCase):
         self.assertEqual(row['execution']['status'],'SUCCESS');self.assertEqual(row['execution']['cascadeId'],old)
         self.assertEqual(row['planning']['status'],'BLOCKED');self.assertEqual(row['planning']['cascadeId'],new)
 
-    def test_pending_retry_preserves_failed_execution_and_restores_waiting_state(self):
+    def test_pending_recovery_preserves_failed_execution_and_restores_waiting_state(self):
         group=self.start();worker=DependencyWorker(self.store);worker.step();self.complete(group,'WF1','FAILED')
         while worker.step():pass
         failed=next(w for w in self.monitor.payload()['rows'] if w['WORKFLOW_NAME']=='WF1')
-        receipt=self.graphs.retry(group,failed['run']['runId'],'RETRY USER')
+        node=failed['run']['runId'];plan=preview(self.store,group,node)
+        receipt=recover(self.store,group,node,'RECOVERY USER',dict(previewToken=plan['previewToken']))
         rows={w['WORKFLOW_NAME']:w for w in self.monitor.payload()['rows']}
         self.assertEqual(rows['WF1']['execution'],failed['execution'])
         self.assertEqual(rows['WF1']['planning']['status'],'WAITING')

@@ -201,14 +201,6 @@ def cascade_action(cascade_id,action):
     return jsonify(encode(service.cancel(cascade_id,actor=user) if action=='cancel' else service.retry_dispatch(cascade_id,actor=user)))
 
 
-@blueprint.route(PREFIX+'/cascades/<cascade_id>/nodes/<node_id>/retry',methods=['POST'])
-def retry_workflow(cascade_id,node_id):
-    from .dependencies import Graphs
-    if os.getenv('KUMO_ORCHESTRATION_RUNS_ENABLED','').lower()!='true':raise PermissionError('Execution controls are disabled')
-    actor=current_app.extensions['task_prototype_actor_context']()
-    return jsonify(encode(Graphs(store()).retry(cascade_id,node_id,actor.get('userName') or 'LOCAL_DEV'))),202
-
-
 @blueprint.route(PREFIX+'/cascades/<cascade_id>/nodes/<node_id>/recovery-plan')
 def job_recovery_preview(cascade_id,node_id):
     from .job_recovery import preview

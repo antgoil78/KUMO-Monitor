@@ -30,15 +30,15 @@ are never used as evidence. Original attempts and their timestamps stay intact.
 
 Blocked descendants return to waiting and still need every parent outcome and
 freshness rule to pass. Repeated recovery retains successes across its linked
-attempts. Parallel workflows retry failed jobs without rerunning successful
+attempts. Parallel workflows recover failed jobs without rerunning successful
 siblings. Schedules are not edited or advanced by recovery.
 
 The preview must be refreshed if configuration or the selected branch changes.
 Changed successful commands, job order, assignments, execution mode, disabled
 blocked branches, cancellation, missing evidence or a newer workflow generation
 prevent partial recovery. A new complete workflow run is needed when its plan
-configuration is incompatible. The existing **Retry** action reruns the whole
-failed workflow; **Recover plan…** retains compatible successful jobs.
+configuration is incompatible. **Recover plan…** is the only failed-plan
+recovery action; whole-workflow Retry is no longer available.
 
 ## Local configuration
 
@@ -524,19 +524,19 @@ Child overlap checks still apply; Run controls explain those exclusions. Waiting
 and queued counts remain separate even while an execution runs.
 History and Log retain each request's lifecycle, including requests that never
 started. This display split does not change dependency admission or reopen a
-stopped plan; use the existing Retry or Run actions as appropriate.
+stopped plan; use **Recover plan…** or start a new **Run** as appropriate.
 
-For a confirmed SQL failure, the Monitor's **Retry** action retries the failed
-workflow and restores its unexecuted blocked descendants to **WAITING**. The
-failed workflow uses its current job configuration, so a repaired SQL command
-can run; descendants retain their accepted dependency rules and job plans.
+For a confirmed SQL failure, **Recover plan…** retains successful jobs and
+executes failed and unexecuted jobs using their current saved commands. Its
+unexecuted blocked descendants return to **WAITING**, retaining their accepted
+dependency rules and job plans.
 Successful or still-running parents keep their original execution bindings.
 Completed workflows are not rerun, and cancelled or superseded branches are not
 resumed. The normal **Run** action remains a new execution with the chosen scope.
 
 Recovery creates a new execution group linked to the original nodes. Failed and
-blocked history remains unchanged. PostgreSQL records each retry and resumed
-workflow, including its actor and source execution. Concurrent retries of the
+blocked history remains unchanged. PostgreSQL records each recovery and resumed
+workflow, including its actor and source execution. Concurrent recovery confirmations for the
 same failure reuse one durable request; direct parent/child exclusions still
 apply. This path is separate from connection recovery and never retries UNKNOWN
 outcomes as new work.

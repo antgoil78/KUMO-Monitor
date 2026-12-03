@@ -138,12 +138,12 @@ class JobRecoveryTests(unittest.TestCase):
         self.drain();attempts=self.store.read(self.node(new,'WF2')['run_id'])['jobs']
         self.assertEqual(attempts[0]['snapshot']['sql'],'SELECT 42')
 
-    def test_successful_command_changes_require_full_workflow_retry(self):
+    def test_successful_command_changes_require_a_new_execution_plan(self):
         group,_=self.failed()
         self.config.job(self.jobs[0],dict(revision=self.config.read()['revision'],sqlCommand='SELECT 999'),'EDITOR')
         with self.assertRaisesRegex(Conflict,'Previously successful job'):self.plan(group)
 
-    def test_changed_job_order_requires_full_workflow_retry(self):
+    def test_changed_job_order_requires_a_new_execution_plan(self):
         group,_=self.failed()
         self.config.orders(dict(revision=self.config.read()['revision'],orders=[dict(workflowId=self.ids['WF2'],jobIds=list(reversed(self.jobs)))]),'EDITOR')
         with self.assertRaisesRegex(Conflict,'order'):self.plan(group)

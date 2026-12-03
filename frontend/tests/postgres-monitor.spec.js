@@ -105,7 +105,7 @@ async function setup(page, { started = false, healthUnavailable = false, waitFor
     if (req.method() !== 'GET') state.writes.push({ path, body: req.postData() ? req.postDataJSON() : null })
     if (path.endsWith('/recovery-plan')) {
       if (state.rejectRecoveryPreview) return route.fulfill({ status: 409, json: { error: 'A newer execution already exists; refresh the Monitor' } })
-      const failed = state.data.rows.find(row => row.run.retry?.nodeId === path.split('/').at(-2))
+      const failed = state.data.rows.find(row => row.run.recoveryPlan?.nodeId === path.split('/').at(-2))
       body = state.recoveryPlan || { ok: true, rootKey: 'wf2', configurationRevision: 7, previewToken: 'a'.repeat(64), omitted: [],
         recovery: { retainedCount: 1, executeCount: 2, changedCommands: [{ key: 'job-b', name: 'Job B' }] },
         nodes: [{ key: 'wf2', name: failed.WORKFLOW_NAME, workflowId: failed.WORKFLOW_ID, mode: 'SEQUENTIAL', parents: [], issues: [],
@@ -115,8 +115,8 @@ async function setup(page, { started = false, healthUnavailable = false, waitFor
     if (req.method() === 'POST' && path.endsWith('/recover-jobs')) {
       if (state.rejectJobRecovery) return route.fulfill({ status: 409, json: { error: 'The recovery plan or configuration changed; refresh the recovery preview' } })
       if (state.jobRecoveryGate) await state.jobRecoveryGate
-      const failed = state.data.rows.find(row => row.run.retry?.nodeId === path.split('/').at(-2))
-      failed.run = { ...failed.run, status: 'QUEUED', start: null, retry: null, jobRecovery: { retainedCount: 1, executeCount: 2 } }
+      const failed = state.data.rows.find(row => row.run.recoveryPlan?.nodeId === path.split('/').at(-2))
+      failed.run = { ...failed.run, status: 'QUEUED', start: null, recoveryPlan: null, jobRecovery: { retainedCount: 1, executeCount: 2 } }
       const blocked = state.data.rows.find(row => row.WORKFLOW_NAME === 'WF4')
       if (blocked) { blocked.run.status = 'WAITING'; blocked.waitingCount = 1 }
       body = { ok: true, cascadeId: 'job-recovery' }
@@ -150,17 +150,6 @@ async function setup(page, { started = false, healthUnavailable = false, waitFor
       const recovering = state.data.rows.find(w => w.run.recovery?.runId === path.split('/').at(-2))
       recovering.run = { ...recovering.run, status: 'QUEUED', message: '', recovery: null }
       body = { ok: true, recoveredAttempts: 1 }
-    }
-    if (req.method() === 'POST' && path.endsWith('/retry')) {
-      if (state.rejectWorkflowRetry) return route.fulfill({ status: 409, json: { error: 'A newer execution already exists; refresh the Monitor' } })
-      if (state.workflowRetryGate) await state.workflowRetryGate
-      const failed = state.data.rows.find(w => w.run.retry?.nodeId === path.split('/').at(-2))
-      failed.run = { ...failed.run, status: 'QUEUED', message: '', retry: null }; failed.canRun = false
-      for (const blocked of state.data.rows.filter(w => w.run.status === 'BLOCKED')) {
-        blocked.run = { ...blocked.run, status: 'WAITING', message: 'Waiting for parent WF2 (queued) to complete' }
-        blocked.waitingCount = 1; blocked.canRun = false
-      }
-      body = { ok: true, cascadeId: 'recovery-group' }
     }
     if (req.method() === 'POST' && path.endsWith('/retry-dispatch')) {
       if (state.rejectRetry) return route.fulfill({ status: 503, json: { error: 'Dependency retry unavailable' } })
@@ -357,7 +346,7 @@ test('disabled execution controls prevent native recovery requests', async ({ pa
 function failedBranch(state) {
   const failed = state.data.rows[1]
   failed.run = { status: 'FAILED', runId: 'failed-wf2', start: stamp,
-    retry: { cascadeId: 'failed-group', nodeId: 'failed-node' }, message: '' }
+    recoveryPlan: { cascadeId: 'failed-group', nodeId: 'failed-node' }, message: '' }
   const sibling = row('wf3', 'WF3')
   sibling.run = { status: 'SUCCESS', runId: 'successful-wf3', start: stamp, end: stamp, message: '' }
   const blocked = row('wf4', 'WF4')
@@ -366,38 +355,14 @@ function failedBranch(state) {
   return { failed, sibling, blocked }
 }
 
-test('retry a failed branch once, restore WAITING descendants and retain WF3 success', async ({ page }) => {
+test('failed workflows offer plan recovery without a whole-workflow Retry action', async ({ page }) => {
   const state = await setup(page)
-  const { sibling } = failedBranch(state)
-  let release
-  state.workflowRetryGate = new Promise(resolve => { release = resolve })
+  failedBranch(state)
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
-  const button = page.getByRole('button', { name: 'Retry failed workflow WF2', exact: true })
-  await expect(button).toHaveAttribute('title', /Completed workflows are retained/)
-  await button.click()
-  await expect(button).toBeDisabled()
-  await button.evaluate(element => element.click())
-  release()
-  await expect(button).toHaveCount(0)
-  const workflow = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Execution history for WF4', exact: true }) })
-  await expect(workflow).toContainText('PLANNED')
-  await expect(workflow.locator('.om-request').first()).toHaveAttribute('title', /Waiting for parent WF2/)
-  await expect(page.getByText('WF2 retry accepted.', { exact: false })).toBeVisible()
-  expect(sibling.run).toMatchObject({ status: 'SUCCESS', runId: 'successful-wf3' })
-  expect(state.writes).toEqual([{ path: prefix + '/cascades/failed-group/nodes/failed-node/retry', body: null }])
-  pgOnly(state)
-})
-
-test('a rejected workflow retry preserves FAILED and BLOCKED states', async ({ page }) => {
-  const state = await setup(page)
-  failedBranch(state); state.rejectWorkflowRetry = true
-  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
-  const button = page.getByRole('button', { name: 'Retry failed workflow WF2', exact: true })
-  await button.click()
-  await expect(page.getByText('A newer execution already exists; refresh the Monitor', { exact: true })).toBeVisible()
-  await expect(button).toBeEnabled()
-  expect(state.data.rows[1].run.status).toBe('FAILED')
-  expect(state.data.rows.find(w => w.WORKFLOW_NAME === 'WF4').run.status).toBe('BLOCKED')
+  await expect(page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Retry failed workflow/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
+  expect(state.writes).toEqual([])
   pgOnly(state)
 })
 
@@ -485,12 +450,12 @@ test('failed workflow job actions open recovery, while independent failures do n
   pgOnly(state)
 })
 
-test('execution controls and direct neighbor guards disable failed workflow retry', async ({ page }) => {
+test('execution controls and direct neighbor guards disable plan recovery', async ({ page }) => {
   const state = await setup(page)
   const { failed } = failedBranch(state)
   failed.canRun = false; failed.runUnavailable = 'Waiting for parent WF1 (running) to complete'
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
-  const button = page.getByRole('button', { name: 'Retry failed workflow WF2', exact: true })
+  const button = page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true })
   await expect(button).toBeDisabled()
   await expect(button).toHaveAttribute('title', /parent WF1/)
   failed.canRun = true; state.data.runsEnabled = false

@@ -205,7 +205,7 @@ class Monitor:
             requestedBy=row['requested_by'],requestId=row['request_id'],mode=row['snapshot'].get('executionKind','WORKFLOW'),triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,
             jobExecutionMode=definition['plan']['mode'],cascadeId=str(row['cascade_id']),graphRevision=row['graph_revision'],
             parentExecutionIds=parent_ids,parentExecutionId=next(iter(parent_ids),None),waitingFor=waiting_for,dispatch=dispatch,recovery=recovery,
-            retry=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] and row['snapshot'].get('executionKind')!='JOB_ONLY' else None,
+            recoveryPlan=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] and row['snapshot'].get('executionKind')!='JOB_ONLY' else None,
             resumedFrom=row['snapshot'].get('resumedFrom',{}).get(row['node_key']),jobRecovery=row['snapshot'].get('jobRecovery'),jobs=[])
         for index,job in enumerate(definition['plan']['jobs']):
             a=attempts.get(job['key']);enabled=job.get('enabled',True)

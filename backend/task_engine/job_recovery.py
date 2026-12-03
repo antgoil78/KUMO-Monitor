@@ -14,11 +14,11 @@ def recovery_node(conn,source,snapshot,current,revision):
     original=next(n for n in snapshot['nodes'] if n['key']==source['node_key'])
     shape=lambda n:(n['plan']['mode'],[(j['key'],j.get('enabled',True),j['dependsOn']) for j in n['plan']['jobs']])
     if shape(original)!=shape(current):
-        raise Conflict('Job assignments, order, enabled flags or execution mode changed; retry the whole workflow instead')
+        raise Conflict('Job assignments, order, enabled flags or execution mode changed; start a new execution plan instead')
     attempts=conn.execute('SELECT * FROM kumo_task_engine.attempts WHERE run_id=%s ORDER BY position',(source['run_id'],)).fetchall()
     expected={j['key'] for j in original['plan']['jobs'] if j.get('enabled',True)}-set(original.get('retainedJobs',{}))
     if {a['job_key'] for a in attempts}!=expected:
-        raise Conflict('Failed workflow job evidence is incomplete; retry the whole workflow instead')
+        raise Conflict('Failed workflow job evidence is incomplete; start a new execution plan instead')
     if not attempts or not any(a['state']=='FAILED' for a in attempts):
         raise Conflict('Recovery requires confirmed failed job attempts')
     if any(a['state'] not in TERMINAL or a['state']=='CANCELLED' for a in attempts):
@@ -30,7 +30,7 @@ def recovery_node(conn,source,snapshot,current,revision):
         a=conn.execute('SELECT * FROM kumo_task_engine.attempts WHERE id=%s AND run_id=%s AND job_key=%s',
                        (uuid.UUID(origin['attemptId']),uuid.UUID(origin['runId']),key)).fetchone()
         if not a or a['state']!='SUCCESS':
-            raise Conflict('A retained success is no longer available; retry the whole workflow')
+            raise Conflict('A retained success is no longer available; start a new execution plan')
         successes[key]=a;origins[key]=deepcopy(origin)
     retained,changed={},[]
     old={j['key']:j for j in original['plan']['jobs']}
@@ -40,9 +40,9 @@ def recovery_node(conn,source,snapshot,current,revision):
         success=successes.get(key)
         if success:
             if command(success['snapshot'])!=command(job):
-                raise Conflict('Previously successful job '+job['name']+' changed its command; retry the whole workflow instead')
+                raise Conflict('Previously successful job '+job['name']+' changed its command; start a new execution plan instead')
             if not success['native_started_at'] or not success['ended_at']:
-                raise Conflict('A successful job has incomplete execution evidence; retry the whole workflow')
+                raise Conflict('A successful job has incomplete execution evidence; start a new execution plan')
             retained[key]=dict(origins[key],start=success['native_started_at'].isoformat(),end=success['ended_at'].isoformat(),
                 queryId=success['query_id'])
         elif command(old[key])!=command(job):changed.append(dict(key=key,name=job['name']))
@@ -79,7 +79,7 @@ def preview_payload(conn,prepared):
 def preview(store,cascade_id,node_id):
     from .retries import prepare_retry
     with store.transaction() as conn:
-        return preview_payload(conn,prepare_retry(conn,store,uuid.UUID(str(cascade_id)),uuid.UUID(str(node_id)),job_recovery=True))
+        return preview_payload(conn,prepare_retry(conn,store,uuid.UUID(str(cascade_id)),uuid.UUID(str(node_id))))
 
 
 def recover(store,cascade_id,node_id,actor,body):
@@ -97,7 +97,7 @@ def recover(store,cascade_id,node_id,actor,body):
             from .decisions import record
             record(conn,'dependency-retry','WORKFLOW_JOB_RECOVERY_REUSED',cascade_id=previous['id'],request_id=request_id,actor=actor)
             return dict(ok=True,cascadeId=str(previous['id']),reused=True)
-        prepared=prepare_retry(conn,store,cascade_id,node_id,job_recovery=True)
+        prepared=prepare_retry(conn,store,cascade_id,node_id)
         if digest(prepared['snapshot'])!=body['previewToken']:
             raise Conflict('The recovery plan or configuration changed; refresh the recovery preview')
         prepared['snapshot']['jobRecovery']['previewToken']=body['previewToken']

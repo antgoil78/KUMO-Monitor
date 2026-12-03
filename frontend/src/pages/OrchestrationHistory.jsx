@@ -104,7 +104,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
     const id = job?.executionId || run.runId
     const name = job?.name || run.workflowName
     return <div className="oh-actions">
-      {!job && source === 'POSTGRES' && run.retry && <button type="button" className="om-plan-link" disabled={live?.runsEnabled === false} aria-label={`Recover execution plan for run ${run.runId}`} onClick={() => setJobRecoverySelection(run.retry)}>Recover plan…</button>}
+      {!job && source === 'POSTGRES' && run.recoveryPlan && <button type="button" className="om-plan-link" disabled={live?.runsEnabled === false} aria-label={`Recover execution plan for run ${run.runId}`} onClick={() => setJobRecoverySelection(run.recoveryPlan)}>Recover plan…</button>}
       {source !== 'POSTGRES' && (!job || job.type === 'DBT') && <button type="button" className="om-shortcut" disabled={Boolean(job && !job.start)} title={job && !job.start ? 'No started job execution' : 'DAG Run'} aria-label={`DAG Run for ${name}`} onClick={() => open(run, job, 'dag')}><ActionIcon name="dag" /></button>}
       <button type="button" className="om-shortcut" title="Execution log" aria-label={`Log for ${name}`} onClick={() => open(run, job, 'log')}><ActionIcon name="log" /></button>
       <button type="button" className="om-shortcut" title={copied === id ? 'Copied' : 'Copy execution ID'} aria-label={`Copy execution ID for ${name}`} onClick={() => copy(id)}><ActionIcon name="copy" /></button>

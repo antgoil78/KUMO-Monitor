@@ -445,7 +445,7 @@ class ApiTests(unittest.TestCase):
 
     def test_dependency_routes_use_trusted_actor_and_never_bootstrap_snowflake(self):
         with patch('task_engine.dependencies.Graphs') as service,patch.dict(self.application.app.extensions,task_prototype_actor_context=lambda:dict(userName='TRUSTED')):
-            for name in ['status','start','read','cancel','retry_dispatch','retry']:
+            for name in ['status','start','read','cancel','retry_dispatch']:
                 getattr(service.return_value,name).return_value=dict(ok=True)
             self.assertEqual(self.client.get(self.integration.PREFIX+'/graphs').status_code,200)
             self.assertEqual(self.client.post(self.integration.PREFIX+'/graphs/id/runs',json={'requestId':'one'}).status_code,202)
@@ -455,12 +455,12 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.client.post(self.integration.PREFIX+'/cascades/id/retry-dispatch').status_code,200)
             service.return_value.cancel.assert_called_once_with('id',actor='TRUSTED')
             service.return_value.retry_dispatch.assert_called_once_with('id',actor='TRUSTED')
-            self.assertEqual(self.client.post(self.integration.PREFIX+'/cascades/id/nodes/node/retry',json={'actor':'FORGED'}).status_code,202)
-            service.return_value.retry.assert_called_once_with('id','node','TRUSTED')
+            self.assertEqual(self.client.post(self.integration.PREFIX+'/cascades/id/nodes/node/retry',json={'actor':'FORGED'}).status_code,405)
+            service.return_value.retry.assert_not_called()
 
     def test_disabled_execution_controls_block_dependency_mutations(self):
         with patch('task_engine.dependencies.Graphs') as service,patch.dict(os.environ,KUMO_ORCHESTRATION_RUNS_ENABLED='false'):
-            for path in ['/graphs/id/runs','/cascades/id/cancel','/cascades/id/retry-dispatch','/cascades/id/nodes/node/retry']:
+            for path in ['/graphs/id/runs','/cascades/id/cancel','/cascades/id/retry-dispatch']:
                 self.assertEqual(self.client.post(self.integration.PREFIX+path,json={}).status_code,503)
             service.assert_not_called()
 
