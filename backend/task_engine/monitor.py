@@ -77,6 +77,7 @@ class Monitor:
             clauses.append("COALESCE(c.snapshot->'workflowIds'->>n.node_key,g.source->'workflows'->>n.node_key,n.node_key)=%s")
             params.append(workflow_id or filters['workflowId'])
         if started:clauses.append('r.started_at IS NOT NULL')
+        if started or latest:clauses.append("COALESCE(c.snapshot->>'executionKind','WORKFLOW')<>'JOB_ONLY'")
         if active_plans:clauses.append("c.state IN ('QUEUED','RUNNING','UNKNOWN')")
         if filters.get('start'):
             clauses.extend(['COALESCE(r.started_at,c.created_at)<= %s',"COALESCE(r.ended_at,CASE WHEN c.state IN ('QUEUED','RUNNING','UNKNOWN') THEN clock_timestamp() ELSE c.ended_at END)>= %s"])
@@ -89,7 +90,8 @@ class Monitor:
             clauses.append('(c.created_at,n.id)<(%s,%s)');params.extend((stamp.replace(tzinfo=timezone.utc),uuid.UUID(identity)))
         if filters.get('status'):
             if filters.get('jobId'):
-                clauses.append('EXISTS(SELECT 1 FROM kumo_task_engine.attempts a WHERE a.run_id=n.run_id AND a.job_key=%s AND a.state=%s)');params.extend((filters['jobId'],filters['status']))
+                clauses.append("""(EXISTS(SELECT 1 FROM kumo_task_engine.attempts a WHERE a.run_id=n.run_id AND a.job_key=%s AND a.state=%s)
+                    OR (%s='SUCCESS' AND (snapshot_node.value->'retainedJobs') ? %s))""");params.extend((filters['jobId'],filters['status'],filters['status'],filters['jobId']))
             else:
                 clauses.append("""CASE WHEN r.state='RUNNING' AND r.started_at IS NULL THEN 'QUEUED'
                     WHEN r.state IS NULL AND n.state='ADMITTED' THEN 'QUEUED'
@@ -200,11 +202,11 @@ class Monitor:
             message='; '.join(filter(None,[message,recovery_message]))
         root=dict(runId=root_id,executionId=root_id,workflowId=row['workflow_id'],workflowName=definition['name'],workflowGroup=definition.get('group',''),
             status=status,start=row['started_at'],end=row['ended_at'] or (row['cascade_ended_at'] if status in TERMINAL|{'BLOCKED'} else None),requestedAt=row['requested_at'],
-            requestedBy=row['requested_by'],requestId=row['request_id'],mode='WORKFLOW',triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,
+            requestedBy=row['requested_by'],requestId=row['request_id'],mode=row['snapshot'].get('executionKind','WORKFLOW'),triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,
             jobExecutionMode=definition['plan']['mode'],cascadeId=str(row['cascade_id']),graphRevision=row['graph_revision'],
             parentExecutionIds=parent_ids,parentExecutionId=next(iter(parent_ids),None),waitingFor=waiting_for,dispatch=dispatch,recovery=recovery,
-            retry=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] else None,
-            resumedFrom=row['snapshot'].get('resumedFrom',{}).get(row['node_key']),jobs=[])
+            retry=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] and row['snapshot'].get('executionKind')!='JOB_ONLY' else None,
+            resumedFrom=row['snapshot'].get('resumedFrom',{}).get(row['node_key']),jobRecovery=row['snapshot'].get('jobRecovery'),jobs=[])
         for index,job in enumerate(definition['plan']['jobs']):
             a=attempts.get(job['key']);enabled=job.get('enabled',True)
             state=task_state(a['state']) if a else 'SKIPPED' if not enabled or status in TERMINAL|{'BLOCKED'} else 'PENDING'
@@ -215,13 +217,19 @@ class Monitor:
                 start=a['native_started_at'] if a else None,end=a['ended_at'] if a else None,requestedAt=row['requested_at'],
                 message=(a['error'] or a['cleanup_error'] or '') if a else 'Disabled in this execution' if not enabled else message,
                 queryId=a['query_id'] if a else None,cleanupState=a['cleanup_state'] if a else 'NONE',
-                parentExecutionId=str(parent['id']) if parent else root_id,source='POSTGRES'))
+                parentExecutionId=str(parent['id']) if parent else root_id,source='POSTGRES',mode=root['mode']))
+            retained=definition.get('retainedJobs',{}).get(job['key'])
+            if retained:
+                root['jobs'][-1].update(status='SUCCESS',executionId=retained['attemptId'],runId=retained['nodeId'],
+                    start=datetime.fromisoformat(retained['start']),end=datetime.fromisoformat(retained['end']),
+                    queryId=retained.get('queryId'),retainedFrom=retained,
+                    message='Retained successful result from execution '+retained['nodeId'][:8])
         return root
 
     def results(self,conn):
         """Latest finished executions; pending/ambiguous attempts never erase results."""
         identity="COALESCE(c.snapshot->'workflowIds'->>n.node_key,g.source->'workflows'->>n.node_key,n.node_key)"
-        origin="c.snapshot->>'trigger' AS plan_trigger,c.snapshot->>'requestedWorkflowId' AS requested_workflow_id"
+        origin="c.snapshot->>'trigger' AS plan_trigger,c.snapshot->>'requestedWorkflowId' AS requested_workflow_id,c.snapshot->>'executionKind' AS execution_kind"
         joins='''FROM kumo_task_engine.cascade_nodes n
             JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
             JOIN kumo_task_engine.dependency_graphs g ON g.id=c.graph_id
@@ -229,6 +237,7 @@ class Monitor:
         workflows=conn.execute(f'''SELECT DISTINCT ON (workflow_id) {identity} AS workflow_id,
             n.id AS node_id,r.state,r.started_at,r.ended_at,{origin}
             {joins} WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL AND r.state=ANY(%s)
+            AND COALESCE(c.snapshot->>'executionKind','WORKFLOW')<>'JOB_ONLY'
             ORDER BY workflow_id,r.ended_at DESC,n.id DESC''',(sorted(RESULTS),)).fetchall()
         jobs=conn.execute(f'''SELECT DISTINCT ON (workflow_id,a.job_key) {identity} AS workflow_id,
             n.id AS node_id,a.id AS attempt_id,a.job_key,a.state,a.native_started_at AS started_at,a.ended_at,{origin}
@@ -240,7 +249,7 @@ class Monitor:
             # never to downstream workflows or a newer, unrelated request.
             trigger=(row['plan_trigger'] or 'POSTGRES') if row['requested_workflow_id']==row['workflow_id'] else 'PARENT' if row['requested_workflow_id'] else 'POSTGRES'
             return dict(status=row['state'],runId=str(row['node_id']),executionId=str(row.get('attempt_id',row['node_id'])),
-                start=row['started_at'],end=row['ended_at'],triggerSource=trigger)
+                start=row['started_at'],end=row['ended_at'],triggerSource=trigger,mode=row['execution_kind'] or 'WORKFLOW')
         return ({r['workflow_id']:result(r) for r in workflows},
                 {(r['workflow_id'],r['job_key']):result(r) for r in jobs})
 
@@ -293,6 +302,11 @@ class Monitor:
         active={r['workflow_id']:str(r['cascade_id']) for r in records if r['cascade_state'] in ACTIVE}
         assignments=catalog['assignments'];rows=[]
         workflow_config={w['WORKFLOW_ID']:w for w in catalog['workflows']}
+        from .job_runs import job_node,job_keys
+        shared_active={}
+        for node in active_nodes:
+            item=next(n for n in node['snapshot']['nodes'] if n['key']==node['node_key'])
+            for key in job_keys(item):shared_active.setdefault(key,[]).append(node)
         configured_parents={}
         for rule in catalog['rows']:
             if rule['jobId'] or not rule['parentId']:continue
@@ -307,6 +321,9 @@ class Monitor:
             # latest actual execution, including jobs, timing, progress and Log.
             execution=previous.get(identity) or dict(status='NO RUN',runId=None,executionId=None,start=None,end=None,requestedAt=None,message='',jobs=[])
             blockers=[n for n in active_nodes if n['node_key'] in scope['relatedKeys']]
+            entry=next((n for n in graph['definition']['nodes'] if n['key']==graph['definition']['workflowKeys'][identity]),None)
+            if entry:
+                blockers+= [n for key in job_keys(entry) for n in shared_active.get(key,[]) if n['snapshot'].get('executionKind')=='JOB_ONLY' and n not in blockers]
             message='; '.join(own_scope['issues']) if own_scope['issues'] else busy_message(blockers,graph['definition'],graph['definition']['workflowKeys'][identity]) if blockers else 'Workflow is disabled' if not wf['IS_ENABLED'] else ''
             if not wf.get('ALLOW_MANUAL_TRIGGER',True):message='Manual execution is disabled'
             jobs=[];saved={j['jobId']:j for j in execution['jobs']}
@@ -314,7 +331,20 @@ class Monitor:
             for job in members:
                 state=saved.get(job['JOB_ID']) or dict(status='NOT SELECTED' if execution['runId'] else 'NO RUN',runId=execution['runId'],start=None,end=None,message='',selected=False)
                 old=next((j for j in previous.get(identity,{}).get('jobs',[]) if j['jobId']==job['JOB_ID']),None)
-                jobs.append(dict(job,run=state,lastRun=old,lastResult=job_results.get((identity,job['JOB_ID']),no_result()),progress=None,runOnly=False,hasSqlCondition=bool(job.get('SQL_CONDITION'))))
+                result=job_results.get((identity,job['JOB_ID']),no_result())
+                if result.get('mode')=='JOB_ONLY' and (not state.get('start') or result['end']>=state['start']):
+                    state=dict(result,jobId=job['JOB_ID'],selected=True,message='',source='POSTGRES')
+                    old=state
+                for request in requests.get(identity,[]):
+                    if request['mode']=='JOB_ONLY':
+                        state=next((j for j in request['jobs'] if j['jobId']==job['JOB_ID']),state)
+                try:
+                    job_node(graph['definition'],identity,job['JOB_ID'])
+                    job_blockers=blockers+[n for n in shared_active.get(job['JOB_ID'],[]) if n not in blockers]
+                    job_unavailable=busy_message(job_blockers,graph['definition'],graph['definition']['workflowKeys'][identity]) if job_blockers else ''
+                except (ValueError,LookupError) as exc:job_unavailable=str(exc)
+                jobs.append(dict(job,run=state,lastRun=old,lastResult=result,progress=None,runOnly=False,
+                    canRun=not job_unavailable,runUnavailable=job_unavailable,hasSqlCondition=bool(job.get('SQL_CONDITION'))))
             for job in execution['jobs']:
                 if not any(j['JOB_ID']==job['jobId'] for j in jobs):jobs.append(dict(JOB_ID=job['jobId'],JOB_NAME=job['name'],JOB_TYPE=job['type'],JOB_LAYER=job['layer'],JOB_IS_ENABLED=False,run=job,lastRun=job,lastResult=job_results.get((identity,job['jobId']),no_result()),progress=None,runOnly=True))
             counts={s:sum(j['status']==s for j in execution['jobs']) for s in ('SUCCESS','FAILED','SKIPPED','CANCELLED')};completed=sum(counts.values());total=len(execution['jobs'])

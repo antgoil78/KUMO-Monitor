@@ -37,7 +37,7 @@ export function barGeometry(interval, start, end) {
 
 export function timelineLanes(runs, start, end, now, width) {
   const lanes = []
-  const items = runs.map(run => ({ run, interval: executionInterval(run, now) }))
+  const items = runs.filter(run => !run.retainedFrom).map(run => ({ run, interval: executionInterval(run, now) }))
     .map(item => ({ ...item, geometry: barGeometry(item.interval, start, end) }))
     .filter(item => item.geometry).sort((a, b) => a.interval.start - b.interval.start)
   for (const item of items) {
@@ -60,7 +60,7 @@ export function executionParents(runs) {
     if (root.parentExecutionId) parents.set(executionKey(root), root.parentExecutionId)
     // Older cached snapshots lack parent IDs. Their saved execution order can
     // connect selected/started jobs within this exact run, never another run.
-    const jobs = root.jobs.filter(job => job.selected !== false && (job.parentExecutionId || job.selected === true || job.start || activeTimelineStatuses.has(job.status)))
+    const jobs = root.jobs.filter(job => !job.retainedFrom && job.selected !== false && (job.parentExecutionId || job.selected === true || job.start || activeTimelineStatuses.has(job.status)))
       .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity))
     let previous = root.executionId
     for (const job of jobs) {

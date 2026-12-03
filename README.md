@@ -5,6 +5,41 @@ and React app in `frontend/`. TST will use this same code with environment
 configuration. Older application copies and completed legacy migration tools
 are available in Git history; do not maintain parallel versions.
 
+### Independent job execution
+
+In Monitor, expand a workflow and choose **Run job only** from a job’s actions,
+or use its play button. The confirmation lists the selected saved SQL/DBT job.
+Earlier jobs and workflow trigger rules are bypassed. The workflow, its direct
+parents/children, and other executions of the same reusable job must be idle.
+
+Job-only runs have their own plan, log and history (`JOB_ONLY`). They update the
+job’s last result, but never the workflow’s last result, dependency freshness,
+parent bindings or recovery generation. They cannot release blocked plans and
+do not send workflow completion notifications. Schedules and their next due
+times remain unchanged; a due workflow can wait for an overlapping job run.
+Use **Cancel job run** on its active Monitor entry to cancel it. Job-level plan
+recovery and “Run from this job” are separate capabilities.
+
+### Recovering a failed execution plan
+
+Choose **Recover plan…** for a failed workflow in Monitor or History. Review the
+preview, then confirm **Recover plan**. The recovery creates a linked plan and
+retains confirmed successful jobs from that failed execution lineage. Failed
+and unexecuted jobs run using current saved commands; independent job-only runs
+are never used as evidence. Original attempts and their timestamps stay intact.
+
+Blocked descendants return to waiting and still need every parent outcome and
+freshness rule to pass. Repeated recovery retains successes across its linked
+attempts. Parallel workflows retry failed jobs without rerunning successful
+siblings. Schedules are not edited or advanced by recovery.
+
+The preview must be refreshed if configuration or the selected branch changes.
+Changed successful commands, job order, assignments, execution mode, disabled
+blocked branches, cancellation, missing evidence or a newer workflow generation
+prevent partial recovery. A new complete workflow run is needed when its plan
+configuration is incompatible. The existing **Retry** action reruns the whole
+failed workflow; **Recover plan…** retains compatible successful jobs.
+
 ## Local configuration
 
 Runtime secrets are loaded from `.env`. This file is ignored by Git and should

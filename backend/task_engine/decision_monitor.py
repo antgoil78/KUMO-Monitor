@@ -19,7 +19,7 @@ def summary(row):
                 configurationRevision=row['graph_revision'], requestedAt=row['created_at'],
                 endedAt=row['ended_at'], requestedBy=row['requested_by'], requestId=row['request_id'],
                 name=entry['name'] if entry else snapshot.get('name', 'Execution plan'),
-                trigger=snapshot.get('trigger', 'POSTGRES'), workflowCount=len(snapshot['nodes']),
+                trigger=snapshot.get('trigger', 'POSTGRES'), executionKind=snapshot.get('executionKind','WORKFLOW'),workflowCount=len(snapshot['nodes']),
                 active=row['state'] in ACTIVE)
 
 
@@ -78,13 +78,13 @@ class DecisionMonitor:
                 group=definition.get('group', ''), status=run['status'], start=run['start'], end=run['end'],
                 waitingFor=run['waitingFor'], message=run['message'], mode=definition['plan']['mode'],
                 jobs=[dict(key=j['jobId'], name=j['name'], type=j['type'], layer=j['layer'],
-                           status=j['status'], start=j['start'], end=j['end']) for j in run['jobs']],
+                           status=j['status'], start=j['start'], end=j['end'],action='RETAIN' if j.get('retainedFrom') else 'EXECUTE',retainedFrom=j.get('retainedFrom')) for j in run['jobs']],
                 parents=[dict(rule, name=names.get(rule['key'], rule['key']), inPlan=rule['key'] in selected)
                          for rule in rules], issues=[]))
         root = next((n['key'] for n in nodes if n['workflowId'] == snapshot.get('requestedWorkflowId')), None)
         plan = dict(summary(row), rootKey=root, nodes=nodes, includeChildren=snapshot.get('includeChildren', True),
                     omitted=[dict(key=key, name=names.get(key, key)) for key in snapshot.get('disabledWorkflowKeys', [])],
-                    retryOf=snapshot.get('retryOf'), resumedFrom=snapshot.get('resumedFrom', {}),
+                    retryOf=snapshot.get('retryOf'), resumedFrom=snapshot.get('resumedFrom', {}),jobRecovery=snapshot.get('jobRecovery'),
                     manualEntryParentsBypassed=snapshot.get('trigger') == 'MANUAL' and 'guards' in snapshot,
                     cancelRequested=row['cancel_requested'])
         return dict(ok=True, source='POSTGRES', plan=plan, generatedAt=now())

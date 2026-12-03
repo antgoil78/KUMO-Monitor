@@ -103,9 +103,35 @@ async function setup(page, { started = false, healthUnavailable = false, waitFor
       if (state.previewGate && includeChildren) await state.previewGate
     }
     if (req.method() !== 'GET') state.writes.push({ path, body: req.postData() ? req.postDataJSON() : null })
+    if (path.endsWith('/recovery-plan')) {
+      if (state.rejectRecoveryPreview) return route.fulfill({ status: 409, json: { error: 'A newer execution already exists; refresh the Monitor' } })
+      const failed = state.data.rows.find(row => row.run.retry?.nodeId === path.split('/').at(-2))
+      body = state.recoveryPlan || { ok: true, rootKey: 'wf2', configurationRevision: 7, previewToken: 'a'.repeat(64), omitted: [],
+        recovery: { retainedCount: 1, executeCount: 2, changedCommands: [{ key: 'job-b', name: 'Job B' }] },
+        nodes: [{ key: 'wf2', name: failed.WORKFLOW_NAME, workflowId: failed.WORKFLOW_ID, mode: 'SEQUENTIAL', parents: [], issues: [],
+          jobs: ['Job A', 'Job B', 'Job C'].map((name, index) => ({ key: name, name, type: 'SQL', layer: 'GENERAL', action: index ? 'EXECUTE' : 'RETAIN' })) },
+          { key: 'wf4', name: 'WF4', mode: 'SEQUENTIAL', jobs: [], issues: [], parents: [{ key: 'wf2', name: 'WF2', inPlan: true, allow: true, success: true }, { key: 'wf3', name: 'WF3', inPlan: false, status: 'SUCCESS', allow: true, success: true }] }] }
+    }
+    if (req.method() === 'POST' && path.endsWith('/recover-jobs')) {
+      if (state.rejectJobRecovery) return route.fulfill({ status: 409, json: { error: 'The recovery plan or configuration changed; refresh the recovery preview' } })
+      if (state.jobRecoveryGate) await state.jobRecoveryGate
+      const failed = state.data.rows.find(row => row.run.retry?.nodeId === path.split('/').at(-2))
+      failed.run = { ...failed.run, status: 'QUEUED', start: null, retry: null, jobRecovery: { retainedCount: 1, executeCount: 2 } }
+      const blocked = state.data.rows.find(row => row.WORKFLOW_NAME === 'WF4')
+      if (blocked) { blocked.run.status = 'WAITING'; blocked.waitingCount = 1 }
+      body = { ok: true, cascadeId: 'job-recovery' }
+    }
     if (path === prefix + '/graphs/graph/runs') {
       if (state.rejectStart) return route.fulfill({ status: 503, json: { error: 'Admission response unavailable' } })
       const root = state.data.rows.find(w => w.WORKFLOW_ID === req.postDataJSON().workflowId), waiting = state.data.rows[1]
+      if (req.postDataJSON().jobId) {
+        const selected = root.jobs.find(job => job.JOB_ID === req.postDataJSON().jobId)
+        selected.canRun = false
+        root.requests = [{ runId: execution, requestId: req.postDataJSON().requestId, cascadeId: 'job-plan', mode: 'JOB_ONLY',
+          status: 'QUEUED', planStatus: 'RUNNING', requestedAt: stamp, trigger: { kind: 'MANUAL' }, waitingFor: [],
+          jobs: [{ jobId: selected.JOB_ID, type: selected.JOB_TYPE, status: 'QUEUED', source: 'POSTGRES' }] }]
+        return route.fulfill({ json: { ok: true, cascadeId: 'job-plan' } })
+      }
       root.run = { status: 'QUEUED', runId: execution, requestedAt: stamp, message: '' }; root.canRun = false; root.canCancel = true; root.cascadeId = 'cascade'
       if (req.postDataJSON().includeChildren && root.WORKFLOW_ID === wf) { waiting.run.status = 'WAITING'; waiting.run.message = 'WF1: Waiting for parent completion' }
       body = { ok: true, cascadeId: 'cascade' }
@@ -375,6 +401,90 @@ test('a rejected workflow retry preserves FAILED and BLOCKED states', async ({ p
   pgOnly(state)
 })
 
+test('job recovery preview distinguishes retained successes and changed commands without executing on cancel', async ({ page }) => {
+  const state = await setup(page)
+  failedBranch(state)
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Recover execution plan', exact: true })).toBeVisible()
+  await expect(page.getByText('1 successful job retained · 2 jobs to execute', { exact: true })).toBeVisible()
+  await expect(page.getByText('Retain previous success', { exact: true })).toBeVisible()
+  await expect(page.getByText('Updated commands will be used for: Job B.', { exact: true })).toBeVisible()
+  await expect(page.getByText('The original failed plan stays in History.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+test('job recovery submits its preview once and returns blocked descendants to waiting', async ({ page }) => {
+  const state = await setup(page)
+  const { sibling } = failedBranch(state)
+  let release; state.jobRecoveryGate = new Promise(resolve => { release = resolve })
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true }).click()
+  const submit=page.getByRole('button', { name: 'Recover plan', exact: true })
+  await submit.click(); await expect(submit).toBeDisabled()
+  await submit.evaluate(button => button.click())
+  expect(state.writes).toEqual([{ path: prefix + '/cascades/failed-group/nodes/failed-node/recover-jobs', body: { previewToken: 'a'.repeat(64) } }])
+  release()
+  await expect(page.getByText('Recovery accepted.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Recover execution plan', exact: true })).toHaveCount(0)
+  await expect(page.locator('.om-parent').filter({ hasText: 'WF4' })).toContainText('PLANNED')
+  expect(sibling.run).toMatchObject({ status: 'SUCCESS', runId: 'successful-wf3' })
+  pgOnly(state)
+})
+
+test('stale recovery keeps the preview open and refresh obtains a new preview before retry', async ({ page }) => {
+  const state=await setup(page)
+  failedBranch(state);state.rejectJobRecovery=true
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true }).click()
+  await page.getByRole('button', { name: 'Recover plan', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('refresh the recovery preview')
+  await expect(page.getByRole('heading', { name: 'Recover execution plan', exact: true })).toBeVisible()
+  state.rejectJobRecovery=false
+  await page.getByRole('button', { name: 'Refresh preview', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Recover plan', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Recover plan', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Recover execution plan', exact: true })).toHaveCount(0)
+  expect(state.writes[0].body).toEqual(state.writes[1].body)
+  pgOnly(state)
+})
+
+test('recovery preview refusal prevents execution and execution switch disables recovery', async ({ page }) => {
+  const state=await setup(page)
+  failedBranch(state);state.rejectRecoveryPreview=true
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('newer execution')
+  await expect(page.getByRole('button', { name: 'Recover plan', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  state.data.runsEnabled=false
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await expect(page.getByRole('button', { name: 'Recover execution plan for WF2', exact: true })).toBeDisabled()
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+test('failed workflow job actions open recovery, while independent failures do not offer it', async ({ page }) => {
+  const state=await setup(page)
+  const {failed}=failedBranch(state)
+  const job=failed.jobs[0]
+  failed.run.jobs=[{jobId:job.JOB_ID,name:job.JOB_NAME,type:'SQL',status:'FAILED',mode:'WORKFLOW',runId:'failed-wf2'}]
+  await page.getByRole('button',{name:'Refresh',exact:false}).first().click()
+  await page.getByRole('button',{name:'Expand all',exact:true}).click()
+  await page.getByRole('button',{name:'Actions for WF2 job in WF2',exact:true}).click()
+  await page.getByRole('button',{name:'Recover plan…',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Recover execution plan',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Cancel',exact:true}).click()
+  failed.run.jobs[0].mode='JOB_ONLY'
+  await page.getByRole('button',{name:'Refresh',exact:false}).first().click()
+  await page.getByRole('button',{name:'Actions for WF2 job in WF2',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Recover plan…',exact:true})).toHaveCount(0)
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
 test('execution controls and direct neighbor guards disable failed workflow retry', async ({ page }) => {
   const state = await setup(page)
   const { failed } = failedBranch(state)
@@ -475,9 +585,67 @@ test('existing Monitor shows every catalog job and uses PostgreSQL presence with
   await expect(page.getByRole('table')).toContainText('Unassigned SQL')
   await expect(page.getByRole('button', { name: 'Run workflow DBT workflow', exact: true })).toHaveAttribute('title', /DBT execution is not enabled/)
   await expect(page.getByRole('button', { name: 'Run workflow DBT workflow', exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true })).toBeEnabled()
   await expect(page.getByRole('region', { name: 'Workflow dependency trial' })).toHaveCount(0)
   expect((await page.evaluate(() => window.__eventUrls)).every(url => url.includes('orchestrationSource=POSTGRES'))).toBe(true)
+  pgOnly(state)
+})
+
+test('job-only confirmation submits only the selected job without workflow scope or dependency preview', async ({ page }) => {
+  const state = await setup(page, { started: true })
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Run job only', exact: true })).toBeVisible()
+  await expect(page.getByText('Independent job execution', { exact: true })).toBeVisible()
+  await expect(page.getByText('This does not recover blocked plans.', { exact: false })).toBeVisible()
+  await expect(page.getByLabel('Execution scope', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Run mode', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Run job', exact: true }).click()
+  expect(state.writes).toHaveLength(1)
+  expect(state.writes[0].body).toMatchObject({ workflowId: wf, jobId: job, includeChildren: false })
+  expect(Object.keys(state.writes[0].body).sort()).toEqual(['includeChildren','jobId','requestId','workflowId'])
+  expect(state.requests.filter(path => path.endsWith('/plan'))).toEqual([])
+  await expect(page.locator('.om-parent').first()).toContainText('Job only')
+  await expect(page.locator('.om-parent').first().locator('.om-last-run')).toContainText('SUCCESS')
+  pgOnly(state)
+})
+
+test('job actions offer Run job only and omit unsupported Run from this job', async ({ page }) => {
+  const state=await setup(page)
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await page.getByRole('button', { name: 'Actions for WF1 job in WF1', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Run job only', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Run from this job', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Run job only', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Run job only', exact: true })).toBeVisible()
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+test('job-only capability is independent of unsupported workflow dependency features', async ({ page }) => {
+  const state=await setup(page)
+  const workflow=state.data.rows[2]
+  workflow.jobs[0].canRun=true
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await page.getByRole('button', { name: 'Run DBT workflow job in DBT workflow', exact: true }).click()
+  await expect(page.getByLabel('Full refresh', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Run job', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Run job', exact: true }).click()
+  expect(state.writes[0].body).toMatchObject({ workflowId: dbt, jobId: dbt, includeChildren: false })
+  pgOnly(state)
+})
+
+test('disabled and conflicting job-only controls show why execution is unavailable', async ({ page }) => {
+  const state=await setup(page)
+  const selected=state.data.rows[0].jobs[0]
+  selected.canRun=false;selected.runUnavailable='Waiting for another execution of this job to complete'
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  const button=page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true })
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveAttribute('title',selected.runUnavailable)
+  expect(state.writes).toEqual([])
   pgOnly(state)
 })
 

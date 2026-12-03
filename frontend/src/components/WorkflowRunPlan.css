@@ -24,6 +24,8 @@
 .run-plan-jobs ol { padding-left: 20px; }
 .run-plan-jobs li { margin: 7px 0; }
 .run-plan-jobs li span { display: block; margin-top: 3px; font-size: 11px; }
+.run-plan-jobs li small { display: block; margin-top: 3px; }
+.run-plan-jobs .run-plan-retained { color: #91d6ad; font-weight: 600; }
 .run-plan-omitted { color: #b0bed0; font-size: 12px; line-height: 1.5; }
 .run-plan-issue { margin: 3px 0 6px 19px; color: #f1a7a7; font-size: 12px; }
 @media (max-width: 600px) {

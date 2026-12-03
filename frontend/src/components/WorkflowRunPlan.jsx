@@ -46,16 +46,16 @@ export default function WorkflowRunPlan({ plan, actual = false }) {
     const node = byKey.get(key)
     const descendants = children.get(key) || []
     return <li key={key}>
-      <details className={`run-plan-node${key === plan.rootKey ? ' run-plan-entry' : ''}`}>
+      <details className={`run-plan-node${key === plan.rootKey ? ' run-plan-entry' : ''}`} open={plan.recovery && key === plan.rootKey ? true : undefined}>
         <summary className="run-plan-heading"><strong>{node.name}</strong>{actual && <span className="run-plan-actual-status"><StatusBadge status={node.status} /></span>}{node.parents.length > 0 && <span className="run-plan-condition"> — {conditionSummary(node.parents)}</span>}</summary>
         <div className="run-plan-details">
           {actual && node.message && <p>{node.message}</p>}
           {node.parents.length > 0 && <ul className="run-plan-parents" aria-label={`Parents of ${node.name}`}>{node.parents.map(parent => <li key={parent.key}>
-            <strong>{parent.name}</strong>{!parent.inPlan && <span className="run-plan-external">Existing result · not rerun</span>}
+            <strong>{parent.name}</strong>{!parent.inPlan && <span className="run-plan-external">Existing result · not rerun{parent.status && ` · ${parent.status}`}</span>}
             <small>{parentCondition(parent)}{parent.parentMustBeNewer && ' · parent must finish after this workflow’s previous start'}</small>
           </li>)}</ul>}
-          <details className="run-plan-jobs"><summary>{node.jobs.length} {node.jobs.length === 1 ? 'job' : 'jobs'} · {node.mode === 'PARALLEL' ? 'Parallel' : 'Sequential'}</summary>
-            <ol>{node.jobs.map(job => <li key={job.key}><strong>{job.name}</strong>{actual && <StatusBadge status={job.status} />}<span>{job.type} · {job.layer}</span></li>)}</ol>
+          <details className="run-plan-jobs" open={plan.recovery && key === plan.rootKey ? true : undefined}><summary>{node.jobs.length} {node.jobs.length === 1 ? 'job' : 'jobs'} · {node.mode === 'PARALLEL' ? 'Parallel' : 'Sequential'}</summary>
+            <ol>{node.jobs.map(job => <li key={job.key}><strong>{job.name}</strong>{actual && <StatusBadge status={job.status} />}<span>{job.type} · {job.layer}</span>{job.action === 'RETAIN' || plan.recovery ? <small className={job.action === 'RETAIN' ? 'run-plan-retained' : ''}>{job.action === 'RETAIN' ? 'Retain previous success' : 'Execute again / continue'}</small> : null}</li>)}</ol>
           </details>
         </div>
       </details>
@@ -65,17 +65,17 @@ export default function WorkflowRunPlan({ plan, actual = false }) {
   }
   return <section className="run-plan" aria-label="Execution plan">
     <div className="run-plan-title"><h3>Execution plan</h3><span>{plan.nodes.length} {plan.nodes.length === 1 ? 'workflow' : 'workflows'}</span></div>
-    <p className="form-help">Each workflow runs once. All listed parents must permit execution. Expand a workflow for details.</p>
+    <p className="form-help">{plan.executionKind === 'JOB_ONLY' ? 'Job-only execution. Its result does not complete the workflow, release dependencies or change schedules.' : plan.recovery || plan.jobRecovery ? 'Recovery retains confirmed successful jobs and executes the remaining jobs. Expand a workflow to see which jobs are retained.' : 'Each workflow runs once. All listed parents must permit execution. Expand a workflow for details.'}</p>
     <ul className="run-plan-tree">{roots.sort((a, b) => a === plan.rootKey ? -1 : b === plan.rootKey ? 1 : compare(a, b)).map(branch)}</ul>
     {plan.omitted.length > 0 && <p className="run-plan-omitted">Disabled workflows omitted: {plan.omitted.map(node => node.name).join(', ')}. Their enabled ancestors still apply.</p>}
     <p className="form-help">{actual ? 'This is the saved plan accepted for this execution. Workflow and job states follow this plan only.' : 'Ancestors of the starting workflow are not rerun. Starting rechecks the configuration and active runs.'}</p>
   </section>
 }
 
-export function useWorkflowRunPlan(workflow, includeChildren) {
+export function useWorkflowRunPlan(workflow, includeChildren, enabled = true) {
   const [result, setResult] = useState(null)
   const [retry, setRetry] = useState(0)
-  const postgres = workflow.source === 'POSTGRES'
+  const postgres = workflow.source === 'POSTGRES' && enabled
   const key = `${workflow.graphId}:${workflow.WORKFLOW_ID}:${includeChildren}:${workflow.configurationRevision}:${retry}`
   useEffect(() => {
     if (!postgres) return undefined

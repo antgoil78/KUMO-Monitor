@@ -3,6 +3,7 @@ import { api } from '../api.js'
 import ConfigurationSource, { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import ActionIcon from '../components/ActionIcon.jsx'
 import ExecutionPlanDialog from '../components/ExecutionPlanDialog.jsx'
+import JobRecoveryDialog from '../components/JobRecoveryDialog.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
 import LoadingState from '../components/LoadingState.jsx'
 import PageHeader from '../components/PageHeader.jsx'
@@ -44,8 +45,9 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
   const [now, setNow] = useState(Date.now())
   const [copied, setCopied] = useState('')
   const [planSelection, setPlanSelection] = useState(null)
+  const [jobRecoverySelection, setJobRecoverySelection] = useState(null)
   const force = useRef(false)
-  const { data: live } = useOrchestrationMonitor(!!selection.source && !archive, selection.source)
+  const { data: live, refresh: refreshLive } = useOrchestrationMonitor(!!selection.source && !archive, selection.source)
   const query = useMemo(() => ({ ...filters, cursor: cursors[page] || '' }), [filters, cursors, page])
 
   useEffect(() => {
@@ -102,6 +104,7 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
     const id = job?.executionId || run.runId
     const name = job?.name || run.workflowName
     return <div className="oh-actions">
+      {!job && source === 'POSTGRES' && run.retry && <button type="button" className="om-plan-link" disabled={live?.runsEnabled === false} aria-label={`Recover execution plan for run ${run.runId}`} onClick={() => setJobRecoverySelection(run.retry)}>Recover plan…</button>}
       {source !== 'POSTGRES' && (!job || job.type === 'DBT') && <button type="button" className="om-shortcut" disabled={Boolean(job && !job.start)} title={job && !job.start ? 'No started job execution' : 'DAG Run'} aria-label={`DAG Run for ${name}`} onClick={() => open(run, job, 'dag')}><ActionIcon name="dag" /></button>}
       <button type="button" className="om-shortcut" title="Execution log" aria-label={`Log for ${name}`} onClick={() => open(run, job, 'log')}><ActionIcon name="log" /></button>
       <button type="button" className="om-shortcut" title={copied === id ? 'Copied' : 'Copy execution ID'} aria-label={`Copy execution ID for ${name}`} onClick={() => copy(id)}><ActionIcon name="copy" /></button>
@@ -149,5 +152,6 @@ export default function OrchestrationHistory({ workflowId = '', workflowName = '
     <div className="oh-pagination"><span>Page {page + 1} · Europe/Stockholm</span><div><button className="button" type="button" disabled={loading || page === 0} onClick={() => setPage(value => value - 1)}>← Newer</button><button className="button" type="button" disabled={loading || !result?.nextCursor} onClick={() => { setCursors(previous => [...previous.slice(0, page + 1), result.nextCursor]); setPage(value => value + 1) }}>Older →</button></div></div>
     <p className="om-footnote">Names and job order come from each execution’s saved configuration. Visible live statuses use shared SSE updates. Refresh to load new runs. Log and DAG Run always open the selected run; SQL jobs have no model DAG.</p>
     {planSelection && <ExecutionPlanDialog key={planSelection} planId={planSelection} initialTab="history" onClose={() => setPlanSelection(null)} />}
+    {jobRecoverySelection && <JobRecoveryDialog {...jobRecoverySelection} runsEnabled={live?.runsEnabled !== false} onClose={() => setJobRecoverySelection(null)} onAccepted={() => { setJobRecoverySelection(null); force.current = true; setReload(value => value + 1); refreshLive() }} />}
   </section>
 }
