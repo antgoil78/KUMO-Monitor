@@ -14,12 +14,13 @@ def now():return datetime.now(timezone.utc)
 
 
 class Worker:
-    def __init__(self,store,tasks,owner=None):
+    def __init__(self,store,tasks,owner=None,phase='ALL'):
         self.store,self.tasks=store,tasks
         self.owner=owner or uuid.uuid4()
+        self.phase=phase
 
     def step(self):
-        job=self.store.claim(self.owner)
+        job=self.store.claim(self.owner,self.phase)
         if not job:return False
         if hasattr(self.tasks,'batch'):
             with self.tasks.batch():self.process(job)

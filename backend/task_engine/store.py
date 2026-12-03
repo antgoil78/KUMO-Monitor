@@ -243,7 +243,14 @@ class Store:
             record(conn,'dependency','EVALUATION_ENQUEUED',cascade_id=group['cascade_id'],
                 run_id=run_id,reason=reason)
 
-    def claim(self,owner):
+    def claim(self,owner,phase='ALL'):
+        phases={
+            'ALL':'TRUE',
+            'SUBMIT':"a.state IN ('QUEUED','CREATING') AND a.cleanup_state<>'PENDING'",
+            'OBSERVE':"a.state IN ('SUBMITTING','SUBMITTED','SCHEDULED','RUNNING') AND a.cleanup_state<>'PENDING'",
+            'CLEANUP':"a.cleanup_state='PENDING'",
+        }
+        if phase not in phases:raise ValueError('Unknown native worker phase')
         with self.transaction() as conn:
             # Cascade failures through this small immutable DAG without querying Snowflake.
             for _ in range(16):
@@ -253,6 +260,7 @@ class Store:
             job=conn.execute("""SELECT a.*,r.cancel_requested FROM kumo_task_engine.attempts a
                 JOIN kumo_task_engine.runs r ON r.id=a.run_id
                 WHERE (a.lease_until IS NULL OR a.lease_until<clock_timestamp())
+                AND ("""+phases[phase]+""")
                 AND a.next_check_at<=clock_timestamp()
                 AND ((a.state='QUEUED' AND NOT r.cancel_requested AND NOT EXISTS (
                     SELECT 1 FROM kumo_task_engine.attempts p WHERE p.run_id=a.run_id AND p.job_key=ANY(a.depends_on) AND p.state<>'SUCCESS'))

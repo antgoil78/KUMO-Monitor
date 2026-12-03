@@ -317,9 +317,8 @@ def register(app,actor_context,log_setup=None):
     @click.option('--once',is_flag=True,help='Perform at most one durable step')
     def work(once):
         from .dependencies import DependencyWorker
-        from .snowflake_tasks import SnowflakeTasks
-        from .worker import Worker
-        db=store();worker=Worker(db,SnowflakeTasks(db.settings));dependencies=DependencyWorker(db)
+        from .runtime import native_workers
+        db=store();dependencies=DependencyWorker(db)
         if not once and os.getenv('KUMO_TASK_ENGINE_RUNTIME_ENABLED','').lower()=='true':
             from threading import Thread
             from .runtime import worker_heartbeat
@@ -330,18 +329,19 @@ def register(app,actor_context,log_setup=None):
                     time.sleep(5)
             Thread(target=heartbeat,name='native-worker-heartbeat',daemon=True).start()
         click.echo('Native task worker started; only recorded disposable attempts are eligible')
-        while True:
-            try:
-                enabled=os.getenv('KUMO_TASK_ENGINE_WORKER_ENABLED','true').lower()=='true'
-                dispatched=dependencies.step(execution_enabled=enabled and os.getenv('KUMO_ORCHESTRATION_RUNS_ENABLED','').lower()=='true')
-                processed=(worker.step() if enabled else False) or dispatched
-            except Exception as exc:
-                if once:raise click.ClickException('Worker paused: '+type(exc).__name__) from None
-                click.echo('Worker paused; PostgreSQL recovery will retry: '+type(exc).__name__,err=True)
-                time.sleep(5)
-                continue
-            if once:return
-            if not processed:time.sleep(1)  # PostgreSQL-only idle check; never touches Snowflake.
+        with native_workers(db,once=once) as worker:
+            while True:
+                try:
+                    enabled=os.getenv('KUMO_TASK_ENGINE_WORKER_ENABLED','true').lower()=='true'
+                    dispatched=dependencies.step(execution_enabled=enabled and os.getenv('KUMO_ORCHESTRATION_RUNS_ENABLED','').lower()=='true')
+                    processed=(worker.step() if enabled else False) or dispatched
+                except Exception as exc:
+                    if once:raise click.ClickException('Worker paused: '+type(exc).__name__) from None
+                    click.echo('Worker paused; PostgreSQL recovery will retry: '+type(exc).__name__,err=True)
+                    time.sleep(5)
+                    continue
+                if once:return
+                if not processed:time.sleep(1)  # PostgreSQL-only idle check; never touches Snowflake.
 
     @commands.command('notify')
     @click.option('--once',is_flag=True,help='Deliver at most one pending workflow notification')
