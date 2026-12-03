@@ -42,6 +42,9 @@ class TstWorkflowPromotionTests(unittest.TestCase):
                 if name=='SP_RESOLVE_WORKFLOW_COMMAND':
                     if previous_resolver:
                         ddl=re.sub(r"    if \(definition.fullRefresh === true\) \{\n.*?\n    \}\n", '', ddl, flags=re.S)
+                        # The approved historical body predates stage parameters too.
+                        ddl=re.sub(r'^function stageReference\(value\).*\n', '', ddl, flags=re.M)
+                        ddl=ddl.replace('!identifier(value) && !stageReference(value) &&', '!identifier(value) &&')
                     if dev_resolver_drift and address.startswith('KUMO_DEV.'):
                         ddl=ddl.replace('vars.runId = runId;', "vars.runId = 'unexpected';")
                 if address.startswith('KUMO_TST.'):
