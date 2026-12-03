@@ -40,6 +40,23 @@ prevent partial recovery. A new complete workflow run is needed when its plan
 configuration is incompatible. **Recover plan…** is the only failed-plan
 recovery action; whole-workflow Retry is no longer available.
 
+## Execution logs
+
+Execution Log validates workflow and job ownership in PostgreSQL, then reads
+Snowflake `RUN_LOG`, `MODEL_PROGRESS` and `TEST_PROGRESS` using the native
+workflow-run IDs passed to the saved SQL/dbt commands. Retained recovery jobs
+use their original physical run IDs. No legacy Snowflake execution-history row
+is required. Source tables follow the selected environment's parameter store.
+
+Snowflake reads use one service connection on open, explicit Refresh, or an
+automatic refresh while native jobs are running. Queued/waiting status refreshes
+read PostgreSQL only. Completed and historical log views stop automatic reads;
+hidden tabs pause them. PostgreSQL execution details and **Worker events** stay
+available when Snowflake log sources fail. SQL jobs expose the event log without
+DBT progress tabs. Shared native run IDs are explicitly labeled: these records
+may include other jobs in the same workflow execution. This change does not
+alter DBT projects, task bodies, scheduling, or log writers.
+
 ## Dashboard and health
 
 With the PostgreSQL engine primary, Dashboard reads the same PostgreSQL Monitor

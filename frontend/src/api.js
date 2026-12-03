@@ -82,7 +82,7 @@ export const api = {
   decisionPlan: id => requestJson(`/api/orchestration/task-engine/plans/${encodeURIComponent(id)}`),
   planDecisions: (id, params) => requestJson(`/api/orchestration/task-engine/plans/${encodeURIComponent(id)}/decisions?${new URLSearchParams(params)}`),
   workflowRunPlan: (id, workflowId, includeChildren) => requestJson(`/api/orchestration/task-engine/graphs/${encodeURIComponent(id)}/plan?${new URLSearchParams({ workflowId, includeChildren })}`),
-  postgresLog: (workflowId, runId, jobId = '') => requestJson(`/api/orchestration/task-engine/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/log?${new URLSearchParams({ jobId })}`),
+  postgresLog: (workflowId, runId, jobId = '', snowflake = true) => requestJson(`/api/orchestration/task-engine/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/log?${new URLSearchParams({ jobId, snowflake: String(snowflake) })}`),
   startTaskPrototypeGraph: (id, body) => requestJson(`/api/orchestration/task-engine/graphs/${id}/runs`, { method: 'POST', body: JSON.stringify(body) }),
   taskPrototypeCascade: id => requestJson(`/api/orchestration/task-engine/cascades/${id}`),
   cancelTaskPrototypeCascade: id => requestJson(`/api/orchestration/task-engine/cascades/${id}/cancel`, { method: 'POST' }),

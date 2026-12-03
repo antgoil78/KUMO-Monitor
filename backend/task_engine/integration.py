@@ -165,7 +165,11 @@ def history():
 @blueprint.route(PREFIX+'/workflows/<workflow_id>/runs/<run_id>/log')
 def execution_log(workflow_id,run_id):
     from .monitor import Monitor
-    return jsonify(encode(Monitor(store()).log(workflow_id,run_id,request.args.get('jobId'))))
+    from .execution_logs import enrich
+    include_snowflake=request.args.get('snowflake','true')
+    if include_snowflake not in ('true','false'):raise ValueError('snowflake must be true or false')
+    payload=Monitor(store()).log(workflow_id,run_id,request.args.get('jobId'))
+    return jsonify(encode(enrich(payload,current_app.extensions.get('task_prototype_log_setup'),include_snowflake=='true')))
 
 
 @blueprint.route(PREFIX+'/graphs/<graph_id>/runs',methods=['POST'])
@@ -223,9 +227,10 @@ def recover_workflow_jobs(cascade_id,node_id):
         raise
 
 
-def register(app,actor_context):
+def register(app,actor_context,log_setup=None):
     app.register_blueprint(blueprint)
     app.extensions['task_prototype_actor_context']=actor_context
+    app.extensions['task_prototype_log_setup']=log_setup
 
     @app.cli.group('task-engine')
     def commands():

@@ -2913,4 +2913,4 @@ def not_found(error):
     return send_from_directory(app.static_folder, "index.html")
 
 
-register_task_prototype(app, _request_activity_actor)
+register_task_prototype(app, _request_activity_actor, log_setup=_ensure_environment)
