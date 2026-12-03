@@ -18,7 +18,7 @@ function formatAuditDate(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function JobCatalogTable({ jobs, onEdit, onCreate, trial }) {
+function JobCatalogTable({ jobs, workflowsByJob, onEdit, onCreate, canCreate, busy }) {
   const layerOrder = ['RAW', 'SDL', 'EDV', 'BDL', 'GENERAL']
   const layers = useMemo(() => {
     const grouped = jobs.reduce((result, job) => {
@@ -34,10 +34,10 @@ function JobCatalogTable({ jobs, onEdit, onCreate, trial }) {
       })
       .map(([name, rows]) => ({ name, jobs: rows.sort((left, right) => String(left.JOB_NAME).localeCompare(String(right.JOB_NAME))) }))
   }, [jobs])
-  const [expandedLayers, setExpandedLayers] = useState(() => new Set())
+  const [collapsedLayers, setCollapsedLayers] = useState(() => new Set())
 
   function toggleLayer(layerName) {
-    setExpandedLayers(current => {
+    setCollapsedLayers(current => {
       const next = new Set(current)
       if (next.has(layerName)) next.delete(layerName)
       else next.add(layerName)
@@ -48,7 +48,7 @@ function JobCatalogTable({ jobs, onEdit, onCreate, trial }) {
   return <div className="orchestration-workflow-groups orchestration-job-groups">
     <div className="orchestration-workflow-groups-header">Job layer</div>
     {layers.map(layer => {
-      const expanded = expandedLayers.has(layer.name)
+      const expanded = !collapsedLayers.has(layer.name)
       return <section className={`orchestration-workflow-group ${expanded ? 'expanded' : ''}`} key={layer.name}>
         <div className="orchestration-workflow-group-header">
           <button className="orchestration-workflow-group-toggle" type="button" aria-expanded={expanded} onClick={() => toggleLayer(layer.name)}>
@@ -56,20 +56,20 @@ function JobCatalogTable({ jobs, onEdit, onCreate, trial }) {
             <strong>{layer.name}</strong>
             <b>{layer.jobs.length} {layer.jobs.length === 1 ? 'job' : 'jobs'}</b>
           </button>
-          <button className="orchestration-group-create" type="button" disabled={trial} onClick={() => onCreate(layer.name)}>+ Job</button>
+          <button className="orchestration-group-create" type="button" disabled={!canCreate || busy} onClick={() => onCreate(layer.name)}>+ Job</button>
         </div>
         {expanded && <div className="orchestration-table-wrap orchestration-workflow-group-content">
           <table className="orchestration-table orchestration-job-table">
-            <thead><tr><th>Job</th><th>Type</th><th>Created by</th><th>Created</th><th>Updated by</th><th>Updated</th><th>Status</th><th className="orchestration-actions-cell">Actions</th></tr></thead>
+            <thead><tr><th>Job / Workflows</th><th>Type</th><th>Created by</th><th>Created</th><th>Updated by</th><th>Updated</th><th>Status</th><th className="orchestration-actions-cell">Actions</th></tr></thead>
             <tbody>{layer.jobs.map(job => <tr key={job.JOB_ID}>
-                <td><strong>{job.JOB_NAME}</strong></td>
+                <td><strong>{job.JOB_NAME}</strong><small title={workflowsByJob.get(job.JOB_ID)?.join(', ')}>{workflowsByJob.get(job.JOB_ID)?.join(', ') || 'Unassigned'}</small></td>
                 <td><span className="orchestration-type">{job.JOB_TYPE}</span></td>
                 <td>{job.CREATED_BY || '—'}</td>
                 <td>{formatAuditDate(job.CREATED_AT)}</td>
                 <td>{job.UPDATED_BY || '—'}</td>
                 <td>{formatAuditDate(job.UPDATED_AT)}</td>
                 <td><EnabledState enabled={job.IS_ENABLED} /></td>
-                <td className="orchestration-actions-cell"><button className="orchestration-edit" type="button" onClick={() => onEdit(job)}>Edit</button></td>
+                <td className="orchestration-actions-cell"><button className="orchestration-edit" type="button" disabled={busy} onClick={() => onEdit(job)}>Edit</button></td>
               </tr>)}</tbody>
           </table>
         </div>}
@@ -200,7 +200,7 @@ export function JobEditor({ trial = false, canDelete = !trial, allowJobTypeChang
   </EditorDialog>
 }
 
-export function JobCatalog() {
+export function JobCatalog({ onNavigate }) {
   const selection = useConfigurationSource()
   const { source, trial } = selection
   const configurationApiClient = configurationApi(source)
@@ -212,6 +212,19 @@ export function JobCatalog() {
   const [editorDefaults, setEditorDefaults] = useState({})
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [search, setSearch] = useState('')
+  const [assignmentFilter, setAssignmentFilter] = useState('')
+  const busy = loading || saving
+  const canManageCatalog = !trial || catalog?.catalogScope === 'ALL'
+  const workflowsByJob = useMemo(() => {
+    const names = new Map((catalog?.workflows || []).map(workflow => [workflow.WORKFLOW_ID, workflow.WORKFLOW_NAME]))
+    const usage = new Map()
+    for (const assignment of catalog?.assignments || []) {
+      const name = names.get(assignment.WORKFLOW_ID) || assignment.WORKFLOW_ID
+      usage.set(assignment.JOB_ID, [...new Set([...(usage.get(assignment.JOB_ID) || []), name])])
+    }
+    return usage
+  }, [catalog])
 
   async function load() {
     setLoading(true)
@@ -242,7 +255,7 @@ export function JobCatalog() {
     setSaveError('')
     try {
       if (editing) await configurationApiClient.updateOrchestrationJob(editing.JOB_ID, { ...payload, ...(trial ? { revision: catalog.revision } : {}) })
-      else await configurationApiClient.createOrchestrationJob(payload)
+      else await configurationApiClient.createOrchestrationJob({ ...payload, ...(trial ? { revision: catalog.revision } : {}) })
       setEditorOpen(false)
       setEditing(null)
       setEditorDefaults({})
@@ -272,19 +285,25 @@ export function JobCatalog() {
   }
 
   const rows = catalog?.jobs || []
+  const unassignedCount = rows.filter(job => !workflowsByJob.has(job.JOB_ID)).length
+  const query = search.trim().toLowerCase()
+  const visible = rows.filter(job => (!assignmentFilter || (assignmentFilter === 'assigned') === workflowsByJob.has(job.JOB_ID))
+    && (!query || [job.JOB_NAME, job.JOB_TYPE, job.JOB_LAYER, ...(workflowsByJob.get(job.JOB_ID) || [])].some(value => String(value || '').toLowerCase().includes(query))))
   return <section className="page orchestration-page">
     <PageHeader
-      breadcrumb="Workflow / Job"
-      title="Job"
-      subtitle="Reusable executable jobs and the workflows that currently use them."
-      actions={<div className="page-header-actions"><button className="button" type="button" onClick={load} disabled={loading}>↻ Refresh</button><button className="button primary" type="button" disabled={trial || loading} onClick={() => openEditor()}>+ Job</button></div>}
+      breadcrumb="Workflow / Jobs"
+      title="Jobs"
+      subtitle="All reusable jobs, including unassigned jobs. Open Edit to delete a job after removing it from every workflow."
+      actions={<div className="page-header-actions"><button className="button" type="button" onClick={() => onNavigate('orchestrationWorkflow')} disabled={busy || editorOpen}>← Workflow</button><button className="button" type="button" onClick={load} disabled={busy || editorOpen}>↻ Refresh</button><button className="button primary" type="button" disabled={!canManageCatalog || busy || editorOpen || !catalog} onClick={() => openEditor()}>+ Job</button></div>}
     />
     <ConfigurationSource selection={selection} disabled={loading || saving || editorOpen} revision={catalog?.revision} revisions={catalog?.revisions} />
     <div className="orchestration-context"><span>New orchestration model</span><strong>{catalog?.source || 'Loading catalog…'}</strong><small>{trial ? 'PostgreSQL master · Workflow and job settings' : 'Configuration only · Snowflake tasks are not created yet'}</small></div>
     {error && <div className="alert error">{error}</div>}
     {loading && !catalog && <LoadingState>Loading orchestration catalog…</LoadingState>}
+    {catalog && <div className="orchestration-list-toolbar"><input className="search-input" type="search" aria-label="Search jobs" placeholder="Search jobs, types, layers or workflows…" value={search} onChange={event => setSearch(event.target.value)} /><select className="status-select" aria-label="Filter job assignments" value={assignmentFilter} onChange={event => setAssignmentFilter(event.target.value)}><option value="">All jobs</option><option value="unassigned">Unassigned jobs</option><option value="assigned">Assigned jobs</option></select><span aria-live="polite">Showing {visible.length} of {rows.length} jobs · {unassignedCount} unassigned</span></div>}
     {catalog && rows.length === 0 && <div className="soft-empty">No jobs have been created.</div>}
-    {catalog && rows.length > 0 && <JobCatalogTable trial={trial} jobs={catalog.jobs} onEdit={record => openEditor(record)} onCreate={layer => openEditor(null, { jobLayer: layer })} />}
-    {editorOpen && <JobEditor trial={trial} canDelete={!trial || catalog?.catalogScope === 'ALL'} key={editing?.JOB_ID || `new-job-${editorDefaults.jobLayer || 'general'}`} job={editing} defaultLayer={editorDefaults.jobLayer} assignments={catalog?.assignments || []} saving={saving} error={saveError} onClose={() => setEditorOpen(false)} onSave={save} onDelete={remove} />}
+    {catalog && rows.length > 0 && visible.length === 0 && <div className="soft-empty">No jobs match the current filters.</div>}
+    {catalog && visible.length > 0 && <JobCatalogTable canCreate={canManageCatalog} busy={busy || editorOpen} jobs={visible} workflowsByJob={workflowsByJob} onEdit={record => openEditor(record)} onCreate={layer => openEditor(null, { jobLayer: layer })} />}
+    {editorOpen && <JobEditor trial={trial} canDelete={canManageCatalog} allowJobTypeChange={!editing} key={editing?.JOB_ID || `new-job-${editorDefaults.jobLayer || 'general'}`} job={editing} defaultLayer={editorDefaults.jobLayer} assignments={catalog?.assignments || []} saving={saving} error={saveError} onClose={() => setEditorOpen(false)} onSave={save} onDelete={remove} />}
   </section>
 }
