@@ -7,6 +7,7 @@ const navItems = [
     { key: 'orchestrationHistory', label: 'History', icon: '↺' },
     { key: 'orchestrationDependencies', label: 'Dependencies', icon: '⌘' },
     { key: 'orchestrationWorkflow', label: 'Workflow', icon: '◇' },
+    { key: 'orchestrationJob', label: 'Jobs', icon: '▤' },
     { key: 'orchestrationFlow', label: 'DAG View', icon: '⌁' }
   ] },
   { key: 'lim', label: 'LIM', icon: '⇩', children: [

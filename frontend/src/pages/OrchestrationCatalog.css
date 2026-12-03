@@ -33,6 +33,7 @@
 .orchestration-edit { margin-top: 8px; padding: 4px 7px; border: 1px solid #3c3f48; border-radius: 3px; background: #292c35; color: #b9bbc1; font-size: 9px; }
 .orchestration-edit:hover { border-color: #4299ff; color: #fff; }
 .orchestration-workflow-groups { display: grid; gap: 10px; }
+.orchestration-job-groups { margin-top: 16px; }
 .orchestration-workflow-groups-header { padding: 0 3px 2px; color: #878991; font-size: 9px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
 .orchestration-workflow-group { overflow: hidden; border: 1px solid #2c2e33; border-radius: 3px; background: #20232d; }
 .orchestration-workflow-group.expanded { border-color: #3a3d46; }
