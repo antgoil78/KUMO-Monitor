@@ -1349,3 +1349,33 @@ test('Trigger popup keeps rows compact, supports keyboard and touch, and fits th
   expect(state.writes).toEqual([])
   pgOnly(state)
 })
+
+test('column sorting defaults to workflow name and compares dates and durations without moving jobs', async ({ page }) => {
+  const state = await setup(page)
+  const names = page.locator('.om-parent .om-workflow-link strong')
+  await expect(names).toHaveText(['DBT workflow', 'Unassigned jobs', 'WF1', 'WF2'])
+  const headers = page.locator('.om-monitor-table thead')
+  await expect(headers.getByRole('columnheader', { name: 'Sort by Workflow', exact: true })).toHaveAttribute('aria-sort', 'ascending')
+  state.data.rows[0].WORKFLOW_NAME = 'WF10'
+  state.data.rows[0].lastResult = { status: 'SUCCESS', start: '2026-11-23T00:00:00Z', end: '2026-11-23T00:01:00Z' }
+  state.data.rows[1].lastResult = { status: 'SUCCESS', start: '2026-11-22T23:00:00Z', end: '2026-11-22T23:10:00Z' }
+  state.data.rows[0].jobs.push({ ...state.data.rows[0].jobs[0], JOB_ID: 'second', JOB_NAME: 'AAA second job', JOB_SEQUENCE: 2 })
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await expect(names).toHaveText(['DBT workflow', 'Unassigned jobs', 'WF2', 'WF10'])
+  await page.getByRole('button', { name: 'Show jobs for WF10', exact: true }).click()
+  const jobs = page.locator(`#om-jobs-${wf} .om-name-text strong`)
+  await expect(jobs).toHaveText(['WF1 job', 'AAA second job'])
+  await headers.getByRole('button', { name: 'Sort by Last run', exact: true }).click()
+  await expect(names).toHaveText(['WF2', 'WF10', 'DBT workflow', 'Unassigned jobs'])
+  await headers.getByRole('button', { name: 'Sort by Last run', exact: true }).click()
+  await expect(names).toHaveText(['WF10', 'WF2', 'DBT workflow', 'Unassigned jobs'])
+  await headers.getByRole('button', { name: 'Sort by Duration', exact: true }).click()
+  await expect(names).toHaveText(['WF10', 'WF2', 'DBT workflow', 'Unassigned jobs'])
+  await headers.getByRole('button', { name: 'Sort by Duration', exact: true }).press('Enter')
+  await expect(names).toHaveText(['WF2', 'WF10', 'DBT workflow', 'Unassigned jobs'])
+  await expect(jobs).toHaveText(['WF1 job', 'AAA second job'])
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await expect(headers.getByRole('columnheader', { name: 'Sort by Duration', exact: true })).toHaveAttribute('aria-sort', 'descending')
+  expect(state.writes).toEqual([])
+  expect(state.errors).toEqual([])
+})

@@ -5,9 +5,17 @@ import { configurationApi } from '../api.js'
 import ConfigurationSource, { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
+import SortableHeader from '../components/SortableHeader.jsx'
+import { sortTableRows, dateSortValue } from '../utils/tableSorting.js'
 import { addWorkflowParent, createRunPreview, evaluateDependency, parentOptions, removeWorkflowParent, validateConfiguration } from '../utils/orchestrationDependencies.js'
 import './OrchestrationMonitor.css'
 import './OrchestrationDependencies.css'
+
+const dependencyColumns = [
+  { key: 'name', label: 'Workflow / Parent' }, { key: 'trigger', label: 'Trigger' },
+  ...['success', 'warning', 'error'].map(key => ({ key, label: key[0].toUpperCase() + key.slice(1) })),
+  { key: 'parentMustBeNewer', label: 'Parent must be newer' }, { key: 'sql', label: 'SQL' }, { key: 'allow', label: 'Allow' }
+]
 
 const outcomeFields = ['success', 'warning', 'error']
 const objectLabel = (row, rows) => row.jobId ? `${rows.find(item => item.id === row.workflowId)?.name} / ${row.name}` : row.name
@@ -64,8 +72,8 @@ function ParentDialog({ trial, workflow, rows, onClose, onAdd }) {
   </Dialog>
 }
 
-function ConfigurationGrid({ trial, groups, allRows, errors, expanded, onToggle, onUpdate, onSql, onAdd, onRemove }) {
-  return <div className="od-table-wrap"><table className="od-config-table"><caption className="visually-hidden">Editable workflow dependency configuration</caption><colgroup>{[300, 145, 95, 95, 95, 155, 190, 120, 100].map((width, index) => <col key={index} style={{ width }} />)}</colgroup><thead><tr>{['Workflow / Parent', 'Trigger', 'Success', 'Warning', 'Error', 'Parent must be newer', 'SQL', 'Allow', 'Actions'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
+function ConfigurationGrid({ trial, sort, onSort, groups, allRows, errors, expanded, onToggle, onUpdate, onSql, onAdd, onRemove }) {
+  return <div className="od-table-wrap"><table className="od-config-table"><caption className="visually-hidden">Editable workflow dependency configuration</caption><colgroup>{[300, 145, 95, 95, 95, 155, 190, 120, 100].map((width, index) => <col key={index} style={{ width }} />)}</colgroup><thead><tr>{dependencyColumns.map(column => <SortableHeader key={column.key} column={column} sort={sort} onSort={onSort} />)}<th scope="col">Actions</th></tr></thead>
     {groups.map(({ workflow, rules }) => {
       const parents = rules.filter(row => row.parentId)
       const bodyId = `od-parents-${workflow.workflowId}`
@@ -91,11 +99,26 @@ function ConfigurationGrid({ trial, groups, allRows, errors, expanded, onToggle,
 }
 
 function RunPreview({ rows, runs, setRuns, sqlResults, setSqlResults }) {
+  const [sort, setSort] = useState({ key: 'name', direction: 'asc' })
+  const columns = [
+    { key: 'name', label: 'Object' }, { key: 'status', label: 'Run status' },
+    { key: 'lastStartedAt', label: 'Last start' }, { key: 'endedAt', label: 'Completion time' },
+    { key: 'parent', label: 'Parent run' }, { key: 'sql', label: 'SQL result' }, { key: 'decision', label: 'Decision' }
+  ]
+  const visible = sortTableRows(rows, sort, (row, key) => {
+    if (key === 'name') return objectLabel(row, rows)
+    if (key === 'parent') return rows.find(parent => parent.id === row.parentId)?.name
+    if (key === 'sql') return !row.sql ? null : sqlResults[row.id] === undefined ? 'Not evaluated' : sqlResults[row.id] === 'error' ? 'SQL error' : String(sqlResults[row.id])
+    if (key === 'decision') return evaluateDependency(row, rows, runs, sqlResults).state
+    const value = runs[row.workflowId]?.[key]
+    return key === 'status' ? value : dateSortValue(value)
+  }, row => objectLabel(row, rows))
+
   function reset() { setRuns(createRunPreview(rows, 'fresh')); setSqlResults({}) }
   return <div className="od-preview">
     <div className="od-preview-heading"><div><h2>Run preview</h2><p>Change workflow run states to see eligibility. Each workflow has a separate execution record within this preview cycle.</p></div><div className="od-actions"><button className="button" type="button" onClick={reset}>New preview cycle</button></div></div>
     <div className="od-preview-note">Workflow dependencies wait for a completed parent workflow. Ignore applies no restriction to that status. Changes here simulate outcomes; nothing is dispatched.</div>
-    <div className="od-table-wrap"><table className="od-run-table"><caption className="visually-hidden">Simulated execution states and evaluated dependency decisions</caption><thead><tr>{['Object', 'Run status', 'Last start', 'Completion time', 'Parent run', 'SQL result', 'Decision'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map(row => {
+    <div className="od-table-wrap"><table className="od-run-table"><caption className="visually-hidden">Simulated execution states and evaluated dependency decisions</caption><thead><tr>{columns.map(column => <SortableHeader key={column.key} column={column} sort={sort} onSort={setSort} />)}</tr></thead><tbody>{visible.map(row => {
       const runKey = row.workflowId
       const evaluation = evaluateDependency(row, rows, runs, sqlResults)
       const parent = rows.find(item => item.id === row.parentId)
@@ -126,6 +149,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const [error, setError] = useState('')
   const [search, setSearch] = useState(workflowName)
   const [view, setView] = useState('configuration')
+  const [sort, setSort] = useState({ key: 'name', direction: 'asc' })
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
   const [runs, setRuns] = useState({})
@@ -146,11 +170,23 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   // Retain job assignments in the saved payload; this page edits workflow rules only.
   const workflows = useMemo(() => rows.filter(row => !row.jobId), [rows])
   const savedWorkflows = useMemo(() => saved.filter(row => !row.jobId), [saved])
+  const ruleValue = (row, key) => {
+    if (key === 'name') return workflows.find(parent => parent.id === row.parentId)?.name
+    if (!row.parentId) return null
+    if (outcomeFields.includes(key)) return row[key] == null ? 'Ignore' : row[key] ? 'Accept' : 'Reject'
+    if (key === 'parentMustBeNewer') return Number(Boolean(row[key]))
+    if (key === 'allow') return row.allow ? 'TRUE' : 'FALSE'
+    return row[key]
+  }
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase()
-    return workflows.filter(row => row.id === row.workflowId && row.name.toLowerCase().includes(query))
-      .map(workflow => ({ workflow, rules: workflows.filter(row => row.workflowId === workflow.workflowId) }))
-  }, [workflows, search])
+    const groups = workflows.filter(row => row.id === row.workflowId && row.name.toLowerCase().includes(query))
+      .map(workflow => ({ workflow, rules: sortTableRows(workflows.filter(row => row.workflowId === workflow.workflowId),
+        sort, ruleValue, row => ruleValue(row, 'name') || '') }))
+    return sortTableRows(groups, sort, (group, key) => key === 'name' ? group.workflow.name :
+      group.rules.map(row => ruleValue(row, key)),
+      group => group.workflow.name)
+  }, [workflows, search, sort])
   function toggle(workflowId) {
     setExpanded(current => { const next = new Set(current); next.has(workflowId) ? next.delete(workflowId) : next.add(workflowId); return next })
   }
@@ -200,7 +236,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
         <div className="od-grid-heading"><input className="search-input" type="search" aria-label="Search dependency configuration" placeholder="Search workflows…" value={search} onChange={event => setSearch(event.target.value)} /><div className="od-actions"><button className="button" type="button" disabled={dirty} onClick={() => onNavigate('orchestrationWorkflow')}>Workflow catalog</button></div></div>
         <p className="od-help">Status rules: Accept = TRUE · Reject = FALSE · Ignore = NULL. Parent must be newer requires the parent to finish strictly after the child's last start; the first run has no freshness cutoff. Expand a workflow to edit its parents. Add or remove parents, then save your changes.</p>
         <div className="od-list-heading"><span>Workflow / Parent hierarchy · {visible.length} workflows</span><div className="od-actions"><button className="button" type="button" disabled={!visible.length} onClick={() => setExpanded(current => new Set([...current, ...visible.map(group => group.workflow.workflowId)]))}>Expand all</button><button className="button" type="button" disabled={!visible.length} onClick={() => setExpanded(new Set())}>Collapse all</button></div></div>
-        <ConfigurationGrid trial={trial} groups={visible} allRows={workflows} errors={errors} expanded={expanded} onToggle={toggle} onUpdate={update} onSql={row => setDialog({ type: 'sql', row })} onAdd={workflow => setDialog({ type: 'parent', workflow })} onRemove={id => { setRows(current => removeWorkflowParent(current, id)); setMessage('Parent removed from draft. Save changes to apply.') }} />
+        <ConfigurationGrid trial={trial} sort={sort} onSort={setSort} groups={visible} allRows={workflows} errors={errors} expanded={expanded} onToggle={toggle} onUpdate={update} onSql={row => setDialog({ type: 'sql', row })} onAdd={workflow => setDialog({ type: 'parent', workflow })} onRemove={id => { setRows(current => removeWorkflowParent(current, id)); setMessage('Parent removed from draft. Save changes to apply.') }} />
         {!visible.length && <div className="soft-empty">No workflows match your search.</div>}
         <div className="od-bottom"><p className="od-help">Dependencies on this page apply between workflows. Manage jobs and their order on the Workflow page.</p><button className="button" type="button" disabled={!dirty} onClick={() => { setRows(structuredClone(saved)); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button></div>
       </> : dirty || errors.length ? <div className="od-preview-placeholder"><h2>Save your configuration to preview it</h2><p>Resolve any errors and save. The preview uses saved rules and separate simulated run records.</p><button className="button" type="button" onClick={() => setView('configuration')}>Back to configuration</button></div> : <RunPreview rows={savedWorkflows} runs={runs} setRuns={setRuns} sqlResults={sqlResults} setSqlResults={setSqlResults} />}
