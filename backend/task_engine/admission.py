@@ -113,18 +113,21 @@ def execution_preview(definition, identity, include_children=True):
         omitted=[dict(key=key,name=workflows[key]['WORKFLOW_NAME']) for key in scope['disabledKeys']])
 
 
-def outstanding(conn, graph_id, keys, *, exclude=None):
+def outstanding(conn, graph_id, keys, *, exclude=None, job_ids=(), shared_all=False):
     """Terminal nodes release their reservation even if siblings still execute."""
     return conn.execute('''SELECT n.*,c.snapshot,c.created_at,c.cancel_requested,r.state AS actual_state,r.started_at,
         COALESCE(d.value->>'name',n.node_key) AS name
         FROM kumo_task_engine.cascade_nodes n JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
         LEFT JOIN kumo_task_engine.runs r ON r.id=n.run_id
         LEFT JOIN LATERAL jsonb_array_elements(c.snapshot->'nodes') d(value) ON d.value->>'key'=n.node_key
-        WHERE c.graph_id=%s AND c.state IN ('QUEUED','RUNNING','UNKNOWN') AND n.node_key=ANY(%s)
+        WHERE c.graph_id=%s AND c.state IN ('QUEUED','RUNNING','UNKNOWN')
+        AND (n.node_key=ANY(%s) OR ((%s OR c.snapshot->>'executionKind'='JOB_ONLY') AND EXISTS
+            (SELECT 1 FROM jsonb_array_elements(d.value->'plan'->'jobs') j
+             WHERE j->>'key'=ANY(%s) AND COALESCE((j->>'enabled')::boolean,true))))
         AND COALESCE(r.state,n.state)<>ALL(%s)
         AND (%s::uuid IS NULL OR c.id<>%s::uuid)
         ORDER BY c.created_at,n.id''',
-        (graph_id,keys,sorted(TERMINAL | {'BLOCKED'}),exclude,exclude)).fetchall()
+        (graph_id,keys,shared_all,list(job_ids),sorted(TERMINAL | {'BLOCKED'}),exclude,exclude)).fetchall()
 
 
 def relationship(definition, node_key, other_key):

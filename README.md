@@ -5,6 +5,21 @@ and React app in `frontend/`. TST will use this same code with environment
 configuration. Older application copies and completed legacy migration tools
 are available in Git history; do not maintain parallel versions.
 
+### Independent job execution
+
+In Monitor, expand a workflow and choose **Run job only** from a job’s actions,
+or use its play button. The confirmation lists the selected saved SQL/DBT job.
+Earlier jobs and workflow trigger rules are bypassed. The workflow, its direct
+parents/children, and other executions of the same reusable job must be idle.
+
+Job-only runs have their own plan, log and history (`JOB_ONLY`). They update the
+job’s last result, but never the workflow’s last result, dependency freshness,
+parent bindings or recovery generation. They cannot release blocked plans and
+do not send workflow completion notifications. Schedules and their next due
+times remain unchanged; a due workflow can wait for an overlapping job run.
+Use **Cancel job run** on its active Monitor entry to cancel it. Job-level plan
+recovery and “Run from this job” are separate capabilities.
+
 ## Local configuration
 
 Runtime secrets are loaded from `.env`. This file is ignored by Git and should

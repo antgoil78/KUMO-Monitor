@@ -65,17 +65,17 @@ export default function WorkflowRunPlan({ plan, actual = false }) {
   }
   return <section className="run-plan" aria-label="Execution plan">
     <div className="run-plan-title"><h3>Execution plan</h3><span>{plan.nodes.length} {plan.nodes.length === 1 ? 'workflow' : 'workflows'}</span></div>
-    <p className="form-help">Each workflow runs once. All listed parents must permit execution. Expand a workflow for details.</p>
+    <p className="form-help">{plan.executionKind === 'JOB_ONLY' ? 'Job-only execution. Its result does not complete the workflow, release dependencies or change schedules.' : 'Each workflow runs once. All listed parents must permit execution. Expand a workflow for details.'}</p>
     <ul className="run-plan-tree">{roots.sort((a, b) => a === plan.rootKey ? -1 : b === plan.rootKey ? 1 : compare(a, b)).map(branch)}</ul>
     {plan.omitted.length > 0 && <p className="run-plan-omitted">Disabled workflows omitted: {plan.omitted.map(node => node.name).join(', ')}. Their enabled ancestors still apply.</p>}
     <p className="form-help">{actual ? 'This is the saved plan accepted for this execution. Workflow and job states follow this plan only.' : 'Ancestors of the starting workflow are not rerun. Starting rechecks the configuration and active runs.'}</p>
   </section>
 }
 
-export function useWorkflowRunPlan(workflow, includeChildren) {
+export function useWorkflowRunPlan(workflow, includeChildren, enabled = true) {
   const [result, setResult] = useState(null)
   const [retry, setRetry] = useState(0)
-  const postgres = workflow.source === 'POSTGRES'
+  const postgres = workflow.source === 'POSTGRES' && enabled
   const key = `${workflow.graphId}:${workflow.WORKFLOW_ID}:${includeChildren}:${workflow.configurationRevision}:${retry}`
   useEffect(() => {
     if (!postgres) return undefined

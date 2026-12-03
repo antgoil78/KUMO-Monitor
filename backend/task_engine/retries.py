@@ -25,6 +25,9 @@ def retry(store, cascade_id, node_id, actor):
             LEFT JOIN kumo_task_engine.runs r ON r.id=n.run_id WHERE n.id=%s AND c.id=%s''', (node_id, cascade_id)).fetchone()
         if not source:
             raise LookupError('Workflow execution not found in this group')
+        source_snapshot=conn.execute('SELECT snapshot FROM kumo_task_engine.cascades WHERE id=%s',(cascade_id,)).fetchone()['snapshot']
+        if source_snapshot.get('executionKind')=='JOB_ONLY':
+            raise Conflict('Job-only runs cannot recover a workflow plan; run the job again independently')
         if source['actual_state'] != 'FAILED' or source['cancel_requested']:
             raise Conflict('Only a confirmed failed workflow in a non-cancelled group can be retried')
         graph = conn.execute('SELECT * FROM kumo_task_engine.dependency_graphs WHERE id=%s', (source['graph_id'],)).fetchone()
@@ -42,7 +45,8 @@ def retry(store, cascade_id, node_id, actor):
         # Older blocked history must not be revived after newer work supersedes it.
         latest = conn.execute('''SELECT DISTINCT ON (n.node_key) n.*,c.snapshot,c.graph_revision,c.cancel_requested
             FROM kumo_task_engine.cascade_nodes n JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
-            WHERE c.graph_id=%s ORDER BY n.node_key,c.created_at DESC,n.id DESC''', (graph['id'],)).fetchall()
+            WHERE c.graph_id=%s AND COALESCE(c.snapshot->>'executionKind','WORKFLOW')<>'JOB_ONLY'
+            ORDER BY n.node_key,c.created_at DESC,n.id DESC''', (graph['id'],)).fetchall()
         by_key = {n['node_key']:n for n in latest}
         if by_key[source['node_key']]['id'] != node_id:
             raise Conflict('A newer execution already exists; refresh the Monitor')

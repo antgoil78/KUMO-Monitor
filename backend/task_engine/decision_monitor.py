@@ -19,7 +19,7 @@ def summary(row):
                 configurationRevision=row['graph_revision'], requestedAt=row['created_at'],
                 endedAt=row['ended_at'], requestedBy=row['requested_by'], requestId=row['request_id'],
                 name=entry['name'] if entry else snapshot.get('name', 'Execution plan'),
-                trigger=snapshot.get('trigger', 'POSTGRES'), workflowCount=len(snapshot['nodes']),
+                trigger=snapshot.get('trigger', 'POSTGRES'), executionKind=snapshot.get('executionKind','WORKFLOW'),workflowCount=len(snapshot['nodes']),
                 active=row['state'] in ACTIVE)
 
 

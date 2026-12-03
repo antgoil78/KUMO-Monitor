@@ -159,11 +159,13 @@ class Graphs:
 
     def start(self, graph_id, body, actor):
         graph_id = uuid.UUID(str(graph_id))
-        if not isinstance(body, dict) or set(body)-{'requestId','workflowId','includeChildren'} or not isinstance(body.get('requestId'), str) or not 1 <= len(body['requestId'].strip()) <= 128:
+        if not isinstance(body, dict) or set(body)-{'requestId','workflowId','includeChildren','jobId'} or not isinstance(body.get('requestId'), str) or not 1 <= len(body['requestId'].strip()) <= 128:
             raise ValueError('Start a workflow using a stable requestId')
         if 'workflowId' in body and (not isinstance(body['workflowId'],str) or len(body['workflowId'])>128):
             raise ValueError('Select a workflow using its catalog identity')
         if type(body.get('includeChildren',True)) is not bool:raise ValueError('includeChildren must be boolean')
+        if 'jobId' in body and (not isinstance(body['jobId'],str) or not body['jobId'] or len(body['jobId'])>128 or body.get('includeChildren') is not False):
+            raise ValueError('Job-only execution requires a jobId and includeChildren=false')
         try:
             with self.store.transaction() as conn:
                 return self.start_in_transaction(conn,graph_id,body,actor)
@@ -173,7 +175,7 @@ class Graphs:
             with self.store.transaction() as conn:
                 record_decision(conn,'admission','REQUEST_REJECTED',graph_id=graph_id,
                     request_id=body['requestId'].strip(),actor=actor,
-                    workflowId=body.get('workflowId'),includeChildren=body.get('includeChildren',True),
+                    workflowId=body.get('workflowId'),jobId=body.get('jobId'),includeChildren=body.get('includeChildren',True),
                     reason=str(exc),errorType=type(exc).__name__)
             raise
 
@@ -189,6 +191,8 @@ class Graphs:
                 raise Conflict('requestId belongs to another graph')
             if previous['snapshot'].get('requestedWorkflowId')!=body.get('workflowId'):
                 raise Conflict('requestId belongs to another workflow selection')
+            if previous['snapshot'].get('requestedJobId')!=body.get('jobId'):
+                raise Conflict('requestId belongs to another job selection')
             if previous['snapshot'].get('includeChildren',True)!=body.get('includeChildren',True):
                 raise Conflict('requestId belongs to another execution scope')
             record_decision(conn,'admission','REQUEST_REUSED',graph_id=graph_id,
@@ -203,12 +207,16 @@ class Graphs:
         snapshot=graph['definition'];scope='FULL'
         if 'catalog' in snapshot:
             from .admission import execution_scope,outstanding,busy_message
+            from .job_runs import job_node,job_keys
+            job_only=body.get('jobId') is not None
             selected=execution_scope(snapshot,body.get('workflowId'),body.get('includeChildren',True))
-            if selected['issues']:raise Conflict('; '.join(selected['issues']))
+            single=job_node(snapshot,body['workflowId'],body['jobId']) if job_only else None
+            if selected['issues'] and not job_only:raise Conflict('; '.join(selected['issues']))
             requested=next(w for w in snapshot['catalog']['workflows'] if w['WORKFLOW_ID']==body['workflowId'])
             if not requested['IS_ENABLED'] or (trigger=='MANUAL' and not requested.get('ALLOW_MANUAL_TRIGGER',True)):raise Conflict('Workflow is disabled or manual execution is not allowed')
             keys=selected['keys'];scope='manual:'+request_id
-            related=outstanding(conn,graph_id,selected['relatedKeys'])
+            entry=single or next(n for n in snapshot['nodes'] if n['key']==snapshot['workflowKeys'][body['workflowId']])
+            related=outstanding(conn,graph_id,selected['relatedKeys'],job_ids=job_keys(entry),shared_all=job_only)
             if trigger=='MANUAL' and related:raise WorkflowBusy(busy_message(related,snapshot,snapshot['workflowKeys'][body['workflowId']]))
             if trigger=='SCHEDULED':
                 requested_key=snapshot['workflowKeys'][body['workflowId']]
@@ -216,6 +224,7 @@ class Graphs:
                     if pending['node_key']!=requested_key or not (pending['state']=='WAITING' or pending['actual_state']=='QUEUED'):
                         continue
                     existing=pending['snapshot']
+                    if existing.get('executionKind')=='JOB_ONLY':continue
                     if pending['cancel_requested']:
                         record_decision(conn,'admission','PENDING_CANCELLATION_EXCLUDED',
                             graph_id=graph_id,graph_revision=graph['revision'],cascade_id=pending['cascade_id'],
@@ -240,16 +249,21 @@ class Graphs:
             bindings={}
             for parent in {p['key'] for rules in external.values() for p in rules}:
                 row=conn.execute('''SELECT n.id FROM kumo_task_engine.cascade_nodes n JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
-                    WHERE c.graph_id=%s AND n.node_key=%s ORDER BY c.created_at DESC,n.id DESC LIMIT 1''',(graph_id,parent)).fetchone()
+                    WHERE c.graph_id=%s AND n.node_key=%s AND COALESCE(c.snapshot->>'executionKind','WORKFLOW')<>'JOB_ONLY'
+                    ORDER BY c.created_at DESC,n.id DESC LIMIT 1''',(graph_id,parent)).fetchone()
                 bindings[parent]=str(row['id']) if row else None
             nodes=[dict(n,parents=[p for p in n['parents'] if p['key'] in keys]) for n in snapshot['nodes'] if n['key'] in keys]
+            if job_only:nodes=[single];external={single['key']:[]};bindings={}
             snapshot=dict(key=snapshot['key'],name=snapshot['name'],enabled=True,version=1,
                 nodes=nodes,catalogRevision=graph['revision'],guards=selected['guards'],relationships=selected['relationships'],externalParents=external,externalBindings=bindings,trigger=trigger,includeChildren=body.get('includeChildren',True),
                 workflowNames={snapshot['workflowKeys'][w['WORKFLOW_ID']]:w['WORKFLOW_NAME'] for w in snapshot['catalog']['workflows']},
                 workflowIds={key:identity for identity,key in snapshot['workflowKeys'].items() if key in keys},
                 disabledWorkflowKeys=selected['disabledKeys'],requestedWorkflowId=body['workflowId'])
+            if job_only:snapshot.update(executionKind='JOB_ONLY',requestedJobId=body['jobId'])
         elif body.get('workflowId') is not None:
             raise ValueError('Select a workflow through the complete PostgreSQL catalog')
+        elif 'jobId' in body:
+            raise ValueError('Job-only execution requires a catalog workflow')
         elif 'includeChildren' in body:
             raise ValueError('Execution scope selection requires a catalog workflow')
         elif graph['key']=='wf1-sql-trial' and conn.execute("SELECT id FROM kumo_task_engine.dependency_graphs WHERE key='dev-workflow-catalog'").fetchone():
@@ -263,11 +277,11 @@ class Graphs:
             VALUES(%s,%s,%s,%s,%s,%s,'QUEUED',%s)''', (cascade_id, graph_id, request_id, graph['revision'], Jsonb(snapshot), str(actor)[:256],scope))
         for node in snapshot['nodes']:
             conn.execute("INSERT INTO kumo_task_engine.cascade_nodes(cascade_id,node_key,workflow_key,state) VALUES(%s,%s,%s,'WAITING')",
-                         (cascade_id, node['key'], 'dep-'+graph_id.hex+'-'+node['key']))
+                         (cascade_id, node['key'], ('job-' if snapshot.get('executionKind')=='JOB_ONLY' else 'dep-')+graph_id.hex+'-'+node['key']))
         enqueue(conn, cascade_id)
         record_decision(conn,'admission','REQUEST_ACCEPTED',graph_id=graph_id,
             graph_revision=graph['revision'],cascade_id=cascade_id,request_id=request_id,actor=actor,
-            trigger=trigger,workflowId=body.get('workflowId'),includeChildren=body.get('includeChildren',True),
+            trigger=trigger,workflowId=body.get('workflowId'),jobId=body.get('jobId'),executionKind=snapshot.get('executionKind','WORKFLOW'),includeChildren=body.get('includeChildren',True),
             selectedKeys=keys,guards=snapshot.get('guards',{}),
             externalParents=snapshot.get('externalParents',{}),externalBindings=snapshot.get('externalBindings',{}),
             ignoredDisabledWorkflowKeys=snapshot.get('disabledWorkflowKeys',[]),
@@ -417,7 +431,9 @@ class DependencyWorker:
                     guards=sorted(set(guards)|set(current_scope['relatedKeys']))
                 if guards:
                     from .admission import outstanding,relationship
-                    for other in outstanding(conn,cascade['graph_id'],guards,exclude=cascade_id):
+                    from .job_runs import job_keys
+                    for other in outstanding(conn,cascade['graph_id'],guards,exclude=cascade_id,
+                            job_ids=job_keys(definition),shared_all=cascade['snapshot'].get('executionKind')=='JOB_ONLY'):
                         # Older adjacent queued work keeps its reservation;
                         # unrelated levels do not block this workflow.
                         blocks=bool(other['run_id'] or other['state']=='UNKNOWN' or (other['created_at'],str(other['cascade_id']))<(cascade['created_at'],str(cascade_id)))

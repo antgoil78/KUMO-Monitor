@@ -23,6 +23,8 @@ def enqueue(conn, run_id, state):
     if not row:
         return
     snapshot = row['snapshot']
+    if snapshot.get('executionKind') == 'JOB_ONLY':
+        return  # A single job does not produce a workflow completion notification.
     identity = snapshot.get('workflowIds', {}).get(row['node_key'])
     if not identity:
         return  # Disposable trials have no business notification rules.

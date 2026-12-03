@@ -106,6 +106,14 @@ async function setup(page, { started = false, healthUnavailable = false, waitFor
     if (path === prefix + '/graphs/graph/runs') {
       if (state.rejectStart) return route.fulfill({ status: 503, json: { error: 'Admission response unavailable' } })
       const root = state.data.rows.find(w => w.WORKFLOW_ID === req.postDataJSON().workflowId), waiting = state.data.rows[1]
+      if (req.postDataJSON().jobId) {
+        const selected = root.jobs.find(job => job.JOB_ID === req.postDataJSON().jobId)
+        selected.canRun = false
+        root.requests = [{ runId: execution, requestId: req.postDataJSON().requestId, cascadeId: 'job-plan', mode: 'JOB_ONLY',
+          status: 'QUEUED', planStatus: 'RUNNING', requestedAt: stamp, trigger: { kind: 'MANUAL' }, waitingFor: [],
+          jobs: [{ jobId: selected.JOB_ID, type: selected.JOB_TYPE, status: 'QUEUED', source: 'POSTGRES' }] }]
+        return route.fulfill({ json: { ok: true, cascadeId: 'job-plan' } })
+      }
       root.run = { status: 'QUEUED', runId: execution, requestedAt: stamp, message: '' }; root.canRun = false; root.canCancel = true; root.cascadeId = 'cascade'
       if (req.postDataJSON().includeChildren && root.WORKFLOW_ID === wf) { waiting.run.status = 'WAITING'; waiting.run.message = 'WF1: Waiting for parent completion' }
       body = { ok: true, cascadeId: 'cascade' }
@@ -475,9 +483,67 @@ test('existing Monitor shows every catalog job and uses PostgreSQL presence with
   await expect(page.getByRole('table')).toContainText('Unassigned SQL')
   await expect(page.getByRole('button', { name: 'Run workflow DBT workflow', exact: true })).toHaveAttribute('title', /DBT execution is not enabled/)
   await expect(page.getByRole('button', { name: 'Run workflow DBT workflow', exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true })).toBeEnabled()
   await expect(page.getByRole('region', { name: 'Workflow dependency trial' })).toHaveCount(0)
   expect((await page.evaluate(() => window.__eventUrls)).every(url => url.includes('orchestrationSource=POSTGRES'))).toBe(true)
+  pgOnly(state)
+})
+
+test('job-only confirmation submits only the selected job without workflow scope or dependency preview', async ({ page }) => {
+  const state = await setup(page, { started: true })
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Run job only', exact: true })).toBeVisible()
+  await expect(page.getByText('Independent job execution', { exact: true })).toBeVisible()
+  await expect(page.getByText('This does not recover blocked plans.', { exact: false })).toBeVisible()
+  await expect(page.getByLabel('Execution scope', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Run mode', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Run job', exact: true }).click()
+  expect(state.writes).toHaveLength(1)
+  expect(state.writes[0].body).toMatchObject({ workflowId: wf, jobId: job, includeChildren: false })
+  expect(Object.keys(state.writes[0].body).sort()).toEqual(['includeChildren','jobId','requestId','workflowId'])
+  expect(state.requests.filter(path => path.endsWith('/plan'))).toEqual([])
+  await expect(page.locator('.om-parent').first()).toContainText('Job only')
+  await expect(page.locator('.om-parent').first().locator('.om-last-run')).toContainText('SUCCESS')
+  pgOnly(state)
+})
+
+test('job actions offer Run job only and omit unsupported Run from this job', async ({ page }) => {
+  const state=await setup(page)
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await page.getByRole('button', { name: 'Actions for WF1 job in WF1', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Run job only', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Run from this job', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Run job only', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Run job only', exact: true })).toBeVisible()
+  expect(state.writes).toEqual([])
+  pgOnly(state)
+})
+
+test('job-only capability is independent of unsupported workflow dependency features', async ({ page }) => {
+  const state=await setup(page)
+  const workflow=state.data.rows[2]
+  workflow.jobs[0].canRun=true
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  await page.getByRole('button', { name: 'Run DBT workflow job in DBT workflow', exact: true }).click()
+  await expect(page.getByLabel('Full refresh', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Run job', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Run job', exact: true }).click()
+  expect(state.writes[0].body).toMatchObject({ workflowId: dbt, jobId: dbt, includeChildren: false })
+  pgOnly(state)
+})
+
+test('disabled and conflicting job-only controls show why execution is unavailable', async ({ page }) => {
+  const state=await setup(page)
+  const selected=state.data.rows[0].jobs[0]
+  selected.canRun=false;selected.runUnavailable='Waiting for another execution of this job to complete'
+  await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
+  const button=page.getByRole('button', { name: 'Run WF1 job in WF1', exact: true })
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveAttribute('title',selected.runUnavailable)
+  expect(state.writes).toEqual([])
   pgOnly(state)
 })
 
