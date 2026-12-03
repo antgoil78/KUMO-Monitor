@@ -90,7 +90,8 @@ class Monitor:
             clauses.append('(c.created_at,n.id)<(%s,%s)');params.extend((stamp.replace(tzinfo=timezone.utc),uuid.UUID(identity)))
         if filters.get('status'):
             if filters.get('jobId'):
-                clauses.append('EXISTS(SELECT 1 FROM kumo_task_engine.attempts a WHERE a.run_id=n.run_id AND a.job_key=%s AND a.state=%s)');params.extend((filters['jobId'],filters['status']))
+                clauses.append("""(EXISTS(SELECT 1 FROM kumo_task_engine.attempts a WHERE a.run_id=n.run_id AND a.job_key=%s AND a.state=%s)
+                    OR (%s='SUCCESS' AND (snapshot_node.value->'retainedJobs') ? %s))""");params.extend((filters['jobId'],filters['status'],filters['status'],filters['jobId']))
             else:
                 clauses.append("""CASE WHEN r.state='RUNNING' AND r.started_at IS NULL THEN 'QUEUED'
                     WHEN r.state IS NULL AND n.state='ADMITTED' THEN 'QUEUED'
@@ -205,7 +206,7 @@ class Monitor:
             jobExecutionMode=definition['plan']['mode'],cascadeId=str(row['cascade_id']),graphRevision=row['graph_revision'],
             parentExecutionIds=parent_ids,parentExecutionId=next(iter(parent_ids),None),waitingFor=waiting_for,dispatch=dispatch,recovery=recovery,
             retry=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] and row['snapshot'].get('executionKind')!='JOB_ONLY' else None,
-            resumedFrom=row['snapshot'].get('resumedFrom',{}).get(row['node_key']),jobs=[])
+            resumedFrom=row['snapshot'].get('resumedFrom',{}).get(row['node_key']),jobRecovery=row['snapshot'].get('jobRecovery'),jobs=[])
         for index,job in enumerate(definition['plan']['jobs']):
             a=attempts.get(job['key']);enabled=job.get('enabled',True)
             state=task_state(a['state']) if a else 'SKIPPED' if not enabled or status in TERMINAL|{'BLOCKED'} else 'PENDING'
@@ -217,6 +218,12 @@ class Monitor:
                 message=(a['error'] or a['cleanup_error'] or '') if a else 'Disabled in this execution' if not enabled else message,
                 queryId=a['query_id'] if a else None,cleanupState=a['cleanup_state'] if a else 'NONE',
                 parentExecutionId=str(parent['id']) if parent else root_id,source='POSTGRES',mode=root['mode']))
+            retained=definition.get('retainedJobs',{}).get(job['key'])
+            if retained:
+                root['jobs'][-1].update(status='SUCCESS',executionId=retained['attemptId'],runId=retained['nodeId'],
+                    start=datetime.fromisoformat(retained['start']),end=datetime.fromisoformat(retained['end']),
+                    queryId=retained.get('queryId'),retainedFrom=retained,
+                    message='Retained successful result from execution '+retained['nodeId'][:8])
         return root
 
     def results(self,conn):

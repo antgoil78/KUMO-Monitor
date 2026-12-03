@@ -49,6 +49,15 @@ test('ticks adapt to pixels and support subsecond detail without an unbounded gr
 
 const pointRun = (executionId, start, end, extra = {}) => ({ workflowId: 'workflow', runId: 'root', executionId, status: 'SUCCESS', start: new Date(start).toISOString(), end: new Date(end).toISOString(), ...extra })
 
+test('recovery references do not duplicate original successful executions or move their dependency links', () => {
+  const success=pointRun('job-a',100,200,{position:1,parentExecutionId:'original',selected:true})
+  const retained={...success,retainedFrom:{nodeId:'original',attemptId:'job-a'}}
+  const roots=[pointRun('original',100,250,{jobs:[success]}),pointRun('recovery',300,500,{jobs:[retained]})]
+  const lanes=timelineLanes([success,retained],0,1000,1000,1000)
+  assert.equal(lanes.items.length,1)
+  assert.equal(executionParents(roots).get('workflow:job-a'),'original')
+})
+
 test('workflow joins connect and highlight both exact parent executions', () => {
   const parents = ['WF2', 'WF3'].map((id, index) => pointRun(id, 100, 200 + index * 100, { workflowId: id, runId: id, jobs: [] }))
   const child = pointRun('WF4', 400, 500, { workflowId: 'WF4', runId: 'WF4', parentExecutionId: 'WF2', parentExecutionIds: ['WF2', 'WF3'], jobs: [] })

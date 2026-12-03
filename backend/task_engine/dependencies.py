@@ -111,15 +111,15 @@ def enqueue(conn, cascade_id):
         ON CONFLICT(cascade_id) DO UPDATE SET state='PENDING',next_check_at=clock_timestamp(),attempts=0,error=NULL''', (cascade_id,))
 
 
-def execution_plan(plan):
+def execution_plan(plan,retained=()):
     """Omit disabled jobs and retain their prerequisite chains for enabled jobs."""
     by_key = {j['key']:j for j in plan['jobs']}
     def prerequisites(key):
         job = by_key[key]
         return [key] if job.get('enabled',True) else [p for dep in job['dependsOn'] for p in prerequisites(dep)]
     return dict(mode=plan['mode'], jobs=[dict({k:j[k] for k in ('sql','command','type') if k in j},key=j['key'],timeoutSeconds=j['timeoutSeconds'],
-        dependsOn=list(dict.fromkeys(p for dep in j['dependsOn'] for p in prerequisites(dep))))
-        for j in plan['jobs'] if j.get('enabled',True)])
+        dependsOn=list(dict.fromkeys(p for dep in j['dependsOn'] for p in prerequisites(dep) if p not in retained)))
+        for j in plan['jobs'] if j.get('enabled',True) and j['key'] not in retained])
 
 
 def record_revision(conn, graph):
@@ -484,7 +484,7 @@ class DependencyWorker:
                         check['decision']='STALE_PARENT'
                         state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state='STALE_PARENT',reason='Parent completed before the child last started'))
                 if not blockers:
-                    plan = execution_plan(definition['plan'])
+                    plan = execution_plan(definition['plan'],definition.get('retainedJobs',{}))
                     run = self.store.submit_in_transaction(conn, dict(plan,workflowKey=node['workflow_key'],requestId='dep:'+str(cascade_id)+':'+definition['key']),
                                                            cascade['requested_by'], dependency_admission=True)
                     node['run_id']=uuid.UUID(run['runId']);state='ADMITTED'

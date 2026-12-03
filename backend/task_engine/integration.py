@@ -209,6 +209,28 @@ def retry_workflow(cascade_id,node_id):
     return jsonify(encode(Graphs(store()).retry(cascade_id,node_id,actor.get('userName') or 'LOCAL_DEV'))),202
 
 
+@blueprint.route(PREFIX+'/cascades/<cascade_id>/nodes/<node_id>/recovery-plan')
+def job_recovery_preview(cascade_id,node_id):
+    from .job_recovery import preview
+    return jsonify(encode(preview(store(),cascade_id,node_id)))
+
+
+@blueprint.route(PREFIX+'/cascades/<cascade_id>/nodes/<node_id>/recover-jobs',methods=['POST'])
+def recover_workflow_jobs(cascade_id,node_id):
+    from .job_recovery import recover
+    from .decisions import record
+    if os.getenv('KUMO_ORCHESTRATION_RUNS_ENABLED','').lower()!='true':raise PermissionError('Execution controls are disabled')
+    actor=current_app.extensions['task_prototype_actor_context']().get('userName') or 'LOCAL_DEV'
+    db=store()
+    try:
+        return jsonify(encode(recover(db,cascade_id,node_id,actor,request.get_json(silent=True)))),202
+    except (Conflict,LookupError,ValueError) as exc:
+        with db.transaction() as conn:
+            record(conn,'dependency-retry','WORKFLOW_JOB_RECOVERY_REJECTED',cascade_id=uuid.UUID(cascade_id),
+                   actor=actor,sourceNodeId=node_id,reason=str(exc))
+        raise
+
+
 def register(app,actor_context):
     app.register_blueprint(blueprint)
     app.extensions['task_prototype_actor_context']=actor_context

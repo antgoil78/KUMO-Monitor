@@ -42,7 +42,7 @@ async function setup(page) {
     if (path === '/api/orchestration/task-engine/history') body = { ok: true, source: 'POSTGRES', generatedAt: stamp, nextCursor: null,
       runs: state.plans.map((plan, index) => ({ runId: 'workflow-run-' + index, cascadeId: plan.id, workflowId: 'wf-' + index,
         workflowName: plan.name, workflowGroup: 'DEV', status: plan.status, requestedAt: plan.requestedAt,
-        start: stamp, end: plan.endedAt, requestedBy: 'Tester', mode: 'WORKFLOW', triggerSource: 'MANUAL', jobs: [] })) }
+        start: stamp, end: plan.endedAt, requestedBy: 'Tester', mode: 'WORKFLOW', triggerSource: 'MANUAL', jobs: [],retry:plan.retry })) }
     if (path === prefix) {
       const status = url.searchParams.get('status'), search = url.searchParams.get('search')
       body = { ok: true, plans: state.plans.filter(p => (!status || status === 'ACTIVE' && p.active || p.status === status) && (!search || p.name.includes(search))), nextCursor: null }
@@ -110,6 +110,42 @@ test('workflow filter includes plan events and older decision pages stay stable'
   expect(state.requests.filter(path => path.includes('/decisions?'))).toHaveLength(before)
   await page.getByRole('button', { name: 'Latest decisions', exact: true }).click()
   await expect(table).toContainText('Node blocked')
+  noSnowflake(state)
+})
+
+test('History opens the exact failed execution recovery preview and cancellation preserves history', async ({ page }) => {
+  const state=await setup(page)
+  state.plans[0].status='FAILED';state.plans[0].retry={cascadeId:first,nodeId:'failed-node'}
+  const preview={ok:true,rootKey:'a',configurationRevision:7,previewToken:'a'.repeat(64),omitted:[],
+    recovery:{retainedCount:1,executeCount:1,changedCommands:[]},nodes:[{...node('a','WF1 saved','FAILED'),jobs:[
+      {key:'one',name:'Previously successful SQL',type:'SQL',layer:'GENERAL',action:'RETAIN'},
+      {key:'two',name:'Failed SQL',type:'SQL',layer:'GENERAL',action:'EXECUTE'}]}]}
+  let previews=0
+  await page.route('**/cascades/*/nodes/*/recovery-plan',async route=>{
+    expect(new URL(route.request().url()).pathname).toBe(`/api/orchestration/task-engine/cascades/${first}/nodes/failed-node/recovery-plan`)
+    previews++;await route.fulfill({json:preview})
+  })
+  await page.getByRole('button',{name:'↻ Refresh',exact:true}).click()
+  await page.getByRole('button',{name:'Recover execution plan for run workflow-run-0',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Recover execution plan',exact:true})).toBeVisible()
+  await expect(page.getByText('Retain previous success',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Cancel',exact:true}).click()
+  expect(previews).toBeGreaterThan(0)
+  await expect(page.getByRole('heading',{name:'Execution History',exact:true})).toBeVisible()
+  noSnowflake(state)
+})
+
+test('saved recovery plan labels retained jobs as original successes',async({page})=>{
+  const state=await setup(page)
+  state.plans[0].jobRecovery={retainedCount:1,executeCount:1}
+  state.plans[0].nodes[0].jobs[0].action='RETAIN'
+  state.plans[0].nodes[0].jobs[0].retainedFrom={nodeId:'original-run',attemptId:'original-attempt'}
+  await page.getByRole('button',{name:'Plan 11111111',exact:true}).click()
+  await expect(page.getByText('Job recovery: 1 successful jobs retained',{exact:false})).toBeVisible()
+  await page.getByRole('tab',{name:'Execution plan',exact:true}).click()
+  await page.locator('.run-plan-entry > summary').click()
+  await page.locator('.run-plan-entry .run-plan-jobs > summary').click()
+  await expect(page.getByText('Retain previous success',{exact:true})).toBeVisible()
   noSnowflake(state)
 })
 
