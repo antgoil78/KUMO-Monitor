@@ -87,6 +87,40 @@ class WorkflowCommandResolverTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("RAW_SCHEMA", result["error"])
 
+    def test_named_stage_parameters_resolve_for_copy_and_preview_in_each_environment(self):
+        definition = {"workflowType": "SQL", "sqlCommand": (
+            "COPY INTO [DATABASE].RAW.RAW_AUTH FROM (SELECT $1 FROM [LIM_STAGE]) "
+            "FILE_FORMAT = (FORMAT_NAME = [DATABASE].[APP_SCHEMA].KUMO_LIM)"
+        )}
+        for environment in ("DEV", "TST"):
+            for stage in ("@AZURE_LIM_STAGE", "@META.AZURE_LIM_STAGE",
+                          f"@KUMO_{environment}.META.AZURE_LIM_STAGE"):
+                for run_id in (None, RUN_ID):
+                    with self.subTest(environment=environment, stage=stage, run_id=run_id):
+                        result = self.resolve(definition, environment,
+                                              changes={"LIM_STAGE": {"value": stage}}, run_id=run_id)
+                        self.assertTrue(result["ok"], result)
+                        self.assertIn(f"FROM (SELECT $1 FROM {stage})", result["execSql"])
+                        self.assertEqual(result["parametersUsed"]["LIM_STAGE"], stage)
+                        self.assertEqual(result["runIdIsExample"], run_id is None)
+
+    def test_stage_parameters_keep_literal_escaping_and_parameter_restrictions(self):
+        definition = {"workflowType": "SQL", "sqlCommand": "SELECT $1 FROM [LIM_STAGE]"}
+        for value in ("@", "@DB..STAGE", "@A.B.C.D", "@STAGE; DROP TABLE X", "@STAGE -- comment",
+                      "@STAGE/*comment*/", "@STAGE/path", "@STAGE'", "s3://bucket/path"):
+            with self.subTest(value=value):
+                result = self.resolve(definition, changes={"LIM_STAGE": {"value": value}})
+                self.assertFalse(result["ok"], result)
+                self.assertIn("single quotes", result["error"])
+        for flags in ({"active": False}, {"secret": True}):
+            result = self.resolve(definition, changes={"LIM_STAGE": {"value": "@DB.META.STAGE", **flags}})
+            self.assertFalse(result["ok"], result)
+            self.assertIn("LIM_STAGE", result["error"])
+        result = self.resolve({"workflowType": "SQL", "sqlCommand": "SELECT '[LIM_STAGE]'"},
+                              changes={"LIM_STAGE": {"value": "@STAGE'quoted"}})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["execSql"], "SELECT '@STAGE''quoted'")
+
     def test_sql_literals_are_escaped_and_arrays_and_comments_are_preserved(self):
         result = self.resolve({"workflowType": "SQL", "sqlCommand": "SELECT '[LABEL]', payload[0], '[run_id]' -- [UNDEFINED]\n/* [UNDEFINED] */"},
                               changes={"LABEL": {"value": "O'Reilly"}})

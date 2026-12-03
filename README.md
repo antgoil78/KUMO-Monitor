@@ -257,6 +257,14 @@ Cleanup has a separate bounded retry state and cannot change the job outcome.
 The idle worker checks PostgreSQL once a second and opens no Snowflake session.
 It does not depend on a logged-in browser to finish admitted work.
 
+The continuous worker runs submission, status observation and cleanup independently
+inside that same process. Each loop owns its Snowflake adapter and PostgreSQL
+leases, so submitting parallel siblings or dropping completed tasks cannot hold
+up status checks. Only outstanding tasks are observed, at the configured interval
+(five seconds by default, plus query time and any observation backlog). Very
+short executions can still finish between observations and go directly from
+Queued to Succeeded; Started is shown only when native execution was observed.
+
 Admission freezes SQL, dependencies and timeouts in one PostgreSQL transaction.
 A repeated request ID reuses the same run; a changed plan with that ID is
 rejected. Submission ambiguity is persisted before `EXECUTE TASK`. After a

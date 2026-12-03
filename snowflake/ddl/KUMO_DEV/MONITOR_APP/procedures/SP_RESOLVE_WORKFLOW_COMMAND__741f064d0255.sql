@@ -12,6 +12,7 @@ AS '
 function fail(message) { throw new Error(message); }
 function sqlEscape(value) { return String(value).replace(/''/g, "''''"); }
 function identifier(value) { return /^[A-Za-z_][A-Za-z0-9_$]*$/.test(value); }
+function stageReference(value) { return /^@[A-Za-z_][A-Za-z0-9_$]*(?:\\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$/.test(value); }
 function shellQuote(value) {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : "''" + value.replace(/''/g, "''\\"''\\"''") + "''";
 }
@@ -77,7 +78,7 @@ try {
           if (mode === ''sql'') {
             if (quote === "''") value = sqlEscape(value);
             else if (quote === ''"'') value = value.replace(/"/g, ''""'');
-            else if (!identifier(value) && !/^-?\\d+(?:\\.\\d+)?$/.test(value))
+            else if (!identifier(value) && !stageReference(value) && !/^-?\\d+(?:\\.\\d+)?$/.test(value))
               fail(''Put ['' + token[1] + ''] inside single quotes when used as a string value'');
           }
           output += value; i += token[0].length; continue;

@@ -609,6 +609,25 @@ single quotes are escaped. SQL comments and numeric array subscripts are
 preserved. Token names use letters/underscores followed by letters/digits/
 underscores; bracketed names in command text are reserved for parameters.
 
+SQL parameters also accept named stage references without quotes, for example
+`FROM [LIM_STAGE]` when its value is `@KUMO_TST.META.AZURE_LIM_STAGE`.
+Supported values are `@stage`, `@schema.stage` and `@database.schema.stage`
+using unquoted identifiers. Paths may follow the token in the SQL, for example
+`FROM [LIM_STAGE]/daily/`. Parameter values containing paths, quoted identifiers
+or arbitrary SQL still require string quoting.
+
+Deploy stage parameter support with the targeted migration (read-only by
+default):
+
+```bash
+python backend/migrations/apply_stage_command_parameters.py --environment-table KUMO_TST.MONITOR_META.APPLICATION_PARAMETERS
+python backend/migrations/apply_stage_command_parameters.py --environment-table KUMO_TST.MONITOR_META.APPLICATION_PARAMETERS --apply
+```
+
+It replaces only the selected environment's command resolver, preserves grants,
+rejects unrelated source drift and verifies stage/SQL/dbt command resolution
+without executing the returned commands or starting workflows.
+
 dbt targets can appear in the target field or as `--target [DBT_TARGET]` in the
 command, but conflicting targets fail. Existing `--vars` must be a JSON object;
 the resolver preserves its values and always sets `runId` to the actual run ID.

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 
 from .settings import Settings
 from .store import Store
@@ -50,6 +51,39 @@ def worker_heartbeat(store, owner):
         conn.execute('''INSERT INTO kumo_task_engine.dependency_workers(id,execution_enabled,last_seen)
             VALUES(%s,%s,clock_timestamp()) ON CONFLICT(id) DO UPDATE
             SET execution_enabled=excluded.execution_enabled,last_seen=excluded.last_seen''',(owner,enabled))
+
+
+@contextmanager
+def native_workers(store, *, once=False):
+    """Keep submission and cleanup latency out of outstanding-task observations."""
+    from .worker import Worker
+    from .snowflake_tasks import SnowflakeTasks
+    submission=Worker(store,SnowflakeTasks(store.settings),phase='ALL' if once else 'SUBMIT')
+    if once:
+        yield submission
+        return
+    stop=threading.Event()
+    def run(worker):
+        while not stop.is_set():
+            try:
+                enabled=os.getenv('KUMO_TASK_ENGINE_WORKER_ENABLED','true').lower()=='true'
+                if enabled and worker.step():continue
+                stop.wait(1)  # PostgreSQL only; no idle Snowflake connection.
+            except Exception as exc:
+                log.warning('Native %s worker paused: %s',worker.phase,type(exc).__name__)
+                stop.wait(5)
+    threads=[]
+    for phase in ('OBSERVE','CLEANUP'):
+        # Each thread owns its adapter, connection scope and durable lease.
+        worker=Worker(store,SnowflakeTasks(store.settings),phase=phase)
+        thread=threading.Thread(target=run,args=(worker,),name='native-'+phase.lower(),daemon=True)
+        threads.append(thread)
+        thread.start()
+    try:
+        yield submission
+    finally:
+        stop.set()
+        for thread in threads:thread.join(timeout=1)
 
 
 def supervise(commands, stop, *, popen=subprocess.Popen, grace_seconds=20):
