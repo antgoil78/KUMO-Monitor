@@ -205,7 +205,7 @@ class Monitor:
             requestedBy=row['requested_by'],requestId=row['request_id'],mode=row['snapshot'].get('executionKind','WORKFLOW'),triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,
             jobExecutionMode=definition['plan']['mode'],cascadeId=str(row['cascade_id']),graphRevision=row['graph_revision'],
             parentExecutionIds=parent_ids,parentExecutionId=next(iter(parent_ids),None),waitingFor=waiting_for,dispatch=dispatch,recovery=recovery,
-            retry=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] and row['snapshot'].get('executionKind')!='JOB_ONLY' else None,
+            recoveryPlan=dict(cascadeId=str(row['cascade_id']),nodeId=root_id) if row['actual_state']=='FAILED' and not row['cancel_requested'] and row['snapshot'].get('executionKind')!='JOB_ONLY' else None,
             resumedFrom=row['snapshot'].get('resumedFrom',{}).get(row['node_key']),jobRecovery=row['snapshot'].get('jobRecovery'),jobs=[])
         for index,job in enumerate(definition['plan']['jobs']):
             a=attempts.get(job['key']);enabled=job.get('enabled',True)
@@ -408,9 +408,21 @@ class Monitor:
             if job_id and not any(j['jobId']==job_id for j in root['jobs']):raise LookupError('Job is not in this execution snapshot')
             events=conn.execute('SELECT * FROM kumo_task_engine.events WHERE run_id=%s ORDER BY sequence',(row['run_id'],)).fetchall() if row['run_id'] else []
         jobs=[j for j in root['jobs'] if not job_id or j['jobId']==job_id]
-        kinds={j['type'] for j in root['jobs']}
+        kinds={j['type'] for j in jobs}
         workflow_type=next(iter(kinds)) if len(kinds)==1 else 'MIXED'
-        return dict(ok=True,source='POSTGRES',history=dict(WORKFLOW_NAME=root['workflowName'],WORKFLOW_ID=workflow_id,WORKFLOW_TYPE=workflow_type,STATUS=root['status'],
-            REQUESTED_BY=root['requestedBy'],REQUESTED_AT=root['requestedAt'],START_TIME=root['start'],END_TIME=root['end'],TRIGGER_SOURCE='POSTGRES',ERROR_MESSAGE=root['message']),
-            jobExecutions=[dict(JOB_POSITION=j['position'],JOB_NAME=j['name'],STATUS=j['status'],STARTED_AT=j['start'],ENDED_AT=j['end'],ERROR_MESSAGE=j['message'],QUERY_ID=j['queryId'],TASK_CLEANUP=j['cleanupState']) for j in jobs],
+        contexts=[]
+        for job in jobs:
+            if not job['start'] and not job['queryId']:
+                continue
+            origin=job.get('retainedFrom')
+            native_run=origin['runId'] if origin else row['run_id']
+            if native_run:
+                contexts.append(dict(runId=str(native_run),jobId=job['jobId'],name=job['name'],type=job['type'],
+                    shared=len(row['definition']['plan']['jobs'])>1))
+        return dict(ok=True,source='POSTGRES',runId=str(node_id),snowflakeLogContexts=contexts,
+            history=dict(RUN_ID=str(node_id),WORKFLOW_NAME=root['workflowName']+' / '+jobs[0]['name'] if job_id else root['workflowName'],
+            WORKFLOW_ID=workflow_id,WORKFLOW_TYPE=workflow_type,STATUS=jobs[0]['status'] if job_id else root['status'],
+            REQUESTED_BY=root['requestedBy'],REQUESTED_AT=root['requestedAt'],START_TIME=jobs[0]['start'] if job_id else root['start'],
+            END_TIME=jobs[0]['end'] if job_id else root['end'],TRIGGER_SOURCE=root['triggerSource'],ERROR_MESSAGE=jobs[0]['message'] if job_id else root['message']),
+            jobExecutions=[dict(JOB_POSITION=j['position'],JOB_ID=j['jobId'],EXECUTION_ID=j['executionId'],JOB_NAME=j['name'],STATUS=j['status'],STARTED_AT=j['start'],ENDED_AT=j['end'],ERROR_MESSAGE=j['message'],QUERY_ID=j['queryId'],TASK_CLEANUP=j['cleanupState']) for j in jobs],
             runLog=[dict(LOG_DTTM=e['created_at'],ORIGIN='PostgreSQL worker',TYPE=e['kind'],MESSAGE=e['facts']) for e in events],modelProgress=[],testProgress=[],warnings={})

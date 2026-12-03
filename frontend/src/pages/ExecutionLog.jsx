@@ -15,7 +15,8 @@ const sourceDefinitions = [
 
 const preferredColumns = {
   jobExecutions: ['JOB_POSITION', 'JOB_NAME', 'STATUS', 'STARTED_AT', 'ENDED_AT', 'ERROR_MESSAGE', 'QUERY_ID'],
-  runLog: ['LOG_DTTM', 'ORIGIN', 'TYPE', 'MESSAGE'],
+  runLog: ['LOG_DTTM', 'JOB_NAME', 'ORIGIN', 'TYPE', 'MESSAGE'],
+  workerEvents: ['LOG_DTTM', 'ORIGIN', 'TYPE', 'MESSAGE'],
   modelProgress: ['MODEL_NAME', 'TYPE', 'STATUS', 'PROGRESS', 'STARTED_DTTM', 'START_DTTM', 'FINISHED_DTTM', 'FINISH_DTTM', 'MODEL_NAME_PARENT'],
   testProgress: ['MODEL_NAME', 'TYPE', 'STATUS', 'PROGRESS', 'STARTED_DTTM', 'START_DTTM', 'FINISHED_DTTM', 'FINISH_DTTM', 'MODEL_NAME_PARENT']
 }
@@ -238,7 +239,9 @@ export default function ExecutionLog({ runId = '', workflowId = '', workflowName
   const [nowMs, setNowMs] = useState(Date.now())
   const [valueDetail, setValueDetail] = useState(null)
   const [runIdCopied, setRunIdCopied] = useState(false)
-  const loadingRef = useRef(false)
+  const loadingRef = useRef(0)
+  const requestSequence = useRef(0)
+  const dataRef = useRef(localData)
 
   async function copyRunId() {
     const value = String(runId || '')
@@ -260,32 +263,49 @@ export default function ExecutionLog({ runId = '', workflowId = '', workflowName
     window.setTimeout(() => setRunIdCopied(false), 1400)
   }
 
-  async function load() {
+  async function load({ automatic = false } = {}) {
     if (!runId || loadingRef.current) return
-    if (localData) {
-      setData(localData)
-      setLoading(false)
-      return
-    }
-    loadingRef.current = true
+    if (localData) { setData(localData); setLoading(false); return }
+    const token = ++requestSequence.current
+    loadingRef.current = token
+    const previous = dataRef.current
+    const snowflake = !automatic || previous?.jobExecutions?.some(job => job.STATUS === 'RUNNING')
     try {
       setLoading(true)
       setError(null)
-      setData(await (orchestration ? orchestration.source === 'POSTGRES' ? api.postgresLog(workflowId, runId, orchestration.jobId) : api.orchestrationLog(workflowId, runId, orchestration.jobId) : api.executionLog(runId, workflowId)))
+      let next = await (orchestration ? orchestration.source === 'POSTGRES'
+        ? api.postgresLog(workflowId, runId, orchestration.jobId, snowflake)
+        : api.orchestrationLog(workflowId, runId, orchestration.jobId) : api.executionLog(runId, workflowId))
+      if (loadingRef.current !== token) return
+      if (next.snowflakeLogs?.status === 'NOT_REQUESTED' && previous) {
+        next = { ...next, runLog: previous.runLog, modelProgress: previous.modelProgress,
+          testProgress: previous.testProgress, snowflakeLogs: previous.snowflakeLogs, warnings: previous.warnings }
+      }
+      dataRef.current = next
+      setData(next)
     } catch (err) {
-      setError(err.message)
+      if (loadingRef.current === token) setError(err.message)
     } finally {
-      loadingRef.current = false
-      setLoading(false)
+      if (loadingRef.current === token) { loadingRef.current = 0; setLoading(false) }
     }
   }
 
-  useEffect(() => { load() }, [runId, workflowId, workflowType, orchestration?.jobId])
   useEffect(() => {
-    if (!orchestration || orchestration.historical) return undefined
-    const timer = window.setInterval(load, 5000)
-    return () => window.clearInterval(timer)
-  }, [runId, workflowId, orchestration?.jobId, orchestration?.historical])
+    loadingRef.current = 0
+    dataRef.current = null
+    setData(null)
+    setActiveSource(orchestration ? 'jobExecutions' : 'modelProgress')
+    load()
+    return () => { loadingRef.current = 0 }
+  }, [runId, workflowId, workflowType, orchestration?.jobId, orchestration?.source])
+  useEffect(() => {
+    const live = ['WAITING', 'PENDING', 'SUBMITTING', 'INITIATING', 'QUEUED', 'CLAIMED', 'RUNNING'].includes(data?.history?.STATUS)
+    if (!orchestration || orchestration.historical || !live) return undefined
+    const refresh = () => { if (document.visibilityState !== 'hidden') load({ automatic: true }) }
+    const timer = window.setInterval(refresh, 5000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
+  }, [runId, workflowId, orchestration?.jobId, orchestration?.source, orchestration?.historical, data?.history?.STATUS])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
@@ -295,7 +315,7 @@ export default function ExecutionLog({ runId = '', workflowId = '', workflowName
   const history = data?.history || {}
   const resolvedName = history.WORKFLOW_NAME || workflowName || history.WORKFLOW_ID || 'Workflow execution'
   const historyMessage = history.ERROR_MESSAGE || history.PAYLOAD_MESSAGE || ''
-  const isDbtWorkflow = String(history.WORKFLOW_TYPE || 'DBT').toUpperCase() === 'DBT'
+  const isDbtWorkflow = ['DBT', 'MIXED'].includes(String(history.WORKFLOW_TYPE || 'DBT').toUpperCase())
   const modelProgress = data?.modelProgress || []
   const testProgress = data?.testProgress || []
   const progressCounts = rows => rows.reduce((counts, row) => {
@@ -309,7 +329,9 @@ export default function ExecutionLog({ runId = '', workflowId = '', workflowName
   }, { queued: 0, started: 0, finished: 0, skipped: 0, success: 0, warnings: 0, errors: 0 })
   const modelCounts = progressCounts(modelProgress)
   const testCounts = progressCounts(testProgress)
-  const sources = orchestration ? [{ key: 'jobExecutions', label: 'Jobs' }, ...sourceDefinitions] : sourceDefinitions
+  const sources = orchestration ? [{ key: 'jobExecutions', label: 'Jobs' },
+    ...sourceDefinitions.filter(source => isDbtWorkflow || source.key === 'runLog'),
+    ...(data?.workerEvents ? [{ key: 'workerEvents', label: 'Worker events' }] : [])] : sourceDefinitions
   const visibleRows = useMemo(() => {
     const rows = data?.[activeSource] || []
     const query = search.trim().toLowerCase()
@@ -328,7 +350,7 @@ export default function ExecutionLog({ runId = '', workflowId = '', workflowName
           <button className="button" onClick={() => onNavigate(returnPage, returnContext || (returnPage === 'history' ? { workflowName, workflowId } : {}))}>← Back</button>
         </div>} />
 
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       {loading && !data && <LoadingState>Loading execution log…</LoadingState>}
 
       {data && <>
@@ -346,6 +368,14 @@ export default function ExecutionLog({ runId = '', workflowId = '', workflowName
           <span>Workflow history message</span>
           <p>{historyMessage || 'No message recorded in workflow history.'}</p>
         </div>
+
+        {data.snowflakeLogs && <div className="execution-log-sources vision-card-flat">
+          <p>Execution details and worker events come from PostgreSQL. Event log, models and tests come from Snowflake.</p>
+          <p>Snowflake logs load on open or refresh, and while jobs run. Automatic refresh stops when execution finishes.</p>
+          {data.snowflakeLogs.status === 'NOT_STARTED' && <p>No native execution has started; Snowflake has not been queried.</p>}
+          {data.snowflakeLogs.shared && <p>Snowflake logs are shared by jobs in this workflow execution and may include other jobs.</p>}
+          {['UNAVAILABLE', 'PARTIAL'].includes(data.snowflakeLogs.status) && <div className="alert warning" role="alert">{data.snowflakeLogs.status === 'UNAVAILABLE' ? 'Snowflake logs are unavailable.' : 'Some Snowflake log sources are unavailable.'} Execution details and worker events remain available. Refresh to try again.</div>}
+        </div>}
 
         {(isDbtWorkflow || orchestration) && <div className="execution-log-source-card vision-card-flat">
           <div className="execution-log-toolbar">

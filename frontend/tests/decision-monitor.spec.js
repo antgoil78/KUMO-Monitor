@@ -42,7 +42,7 @@ async function setup(page) {
     if (path === '/api/orchestration/task-engine/history') body = { ok: true, source: 'POSTGRES', generatedAt: stamp, nextCursor: null,
       runs: state.plans.map((plan, index) => ({ runId: 'workflow-run-' + index, cascadeId: plan.id, workflowId: 'wf-' + index,
         workflowName: plan.name, workflowGroup: 'DEV', status: plan.status, requestedAt: plan.requestedAt,
-        start: stamp, end: plan.endedAt, requestedBy: 'Tester', mode: 'WORKFLOW', triggerSource: 'MANUAL', jobs: [],retry:plan.retry })) }
+        start: stamp, end: plan.endedAt, requestedBy: 'Tester', mode: 'WORKFLOW', triggerSource: 'MANUAL', jobs: [],recoveryPlan:plan.recoveryPlan })) }
     if (path === prefix) {
       const status = url.searchParams.get('status'), search = url.searchParams.get('search')
       body = { ok: true, plans: state.plans.filter(p => (!status || status === 'ACTIVE' && p.active || p.status === status) && (!search || p.name.includes(search))), nextCursor: null }
@@ -115,7 +115,7 @@ test('workflow filter includes plan events and older decision pages stay stable'
 
 test('History opens the exact failed execution recovery preview and cancellation preserves history', async ({ page }) => {
   const state=await setup(page)
-  state.plans[0].status='FAILED';state.plans[0].retry={cascadeId:first,nodeId:'failed-node'}
+  state.plans[0].status='FAILED';state.plans[0].recoveryPlan={cascadeId:first,nodeId:'failed-node'}
   const preview={ok:true,rootKey:'a',configurationRevision:7,previewToken:'a'.repeat(64),omitted:[],
     recovery:{retainedCount:1,executeCount:1,changedCommands:[]},nodes:[{...node('a','WF1 saved','FAILED'),jobs:[
       {key:'one',name:'Previously successful SQL',type:'SQL',layer:'GENERAL',action:'RETAIN'},

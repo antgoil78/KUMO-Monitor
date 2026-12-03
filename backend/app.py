@@ -1644,15 +1644,37 @@ def snowflake_ping():
 def dashboard():
     cache = _dashboard_cache_snapshot()
     active_users = _live_active_users()
-    monitor_payload = orchestration_cache.get()
+    engine_health = None
+    if config.POSTGRES_ENGINE_PRIMARY:
+        from task_engine.integration import store, encode
+        from task_engine.monitor import Monitor
+        from task_engine.runtime import readiness
+        db = None
+        try:
+            db = store()
+            monitor_payload = encode(Monitor(db).payload())
+        except Exception as exc:
+            app.logger.warning("Dashboard PostgreSQL read failed: %s", type(exc).__name__)
+            monitor_payload = dict(ok=False, source='POSTGRES', rows=[], error='PostgreSQL workflow data is unavailable')
+        try:
+            if db is None:
+                raise ConnectionError("PostgreSQL is not configured")
+            engine_health = readiness(db)
+        except Exception as exc:
+            app.logger.warning("Dashboard readiness read failed: %s", type(exc).__name__)
+            engine_health = dict(ok=False, source='POSTGRES', error='PostgreSQL health checks are unavailable',
+                checks=dict(database=False, schema=None, configuration=None, worker=None, scheduler=None))
+    else:
+        monitor_payload = orchestration_cache.get()
     return jsonify({
-        "ok": True,
-        "source": "server-cache",
+        "ok": not bool(monitor_payload.get('error')),
+        "source": "POSTGRES" if config.POSTGRES_ENGINE_PRIMARY else "server-cache",
+        "engineHealth": engine_health,
         "health": _health_snapshot(),
         # Identity is intentionally loaded once from /api/session. Dashboard
-        # polling must remain a cache-only operation with no Snowflake query.
+        # polling reads PostgreSQL or the shared cache, never Snowflake.
         "session": None,
-        "ping": cache.get("ping") or {},
+        "ping": dict(mode="ON_DEMAND", status="ON_DEMAND") if config.POSTGRES_ENGINE_PRIMARY else cache.get("ping") or {},
         "activeUsers": {
             "ok": True,
             "source": "live-connections",
@@ -1666,7 +1688,7 @@ def dashboard():
             "dashboardGeneratedAt": cache.get("generatedAt"),
             "dashboardDurationMs": cache.get("durationMs"),
             "dashboardRefreshing": bool(cache.get("refreshing")),
-            "dashboardError": cache.get("error"),
+            "dashboardError": None if config.POSTGRES_ENGINE_PRIMARY else cache.get("error"),
             "dashboardRefreshCount": int(cache.get("refreshCount") or 0),
             "monitorGeneratedAt": monitor_payload.get("generatedAt") if isinstance(monitor_payload, dict) else None,
         },
@@ -2891,4 +2913,4 @@ def not_found(error):
     return send_from_directory(app.static_folder, "index.html")
 
 
-register_task_prototype(app, _request_activity_actor)
+register_task_prototype(app, _request_activity_actor, log_setup=_ensure_environment)

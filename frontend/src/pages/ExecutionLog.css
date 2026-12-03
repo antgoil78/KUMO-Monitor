@@ -68,3 +68,6 @@
   .execution-log-toolbar { align-items: stretch; flex-direction: column; }
   .execution-log-toolbar .search-input { width: 100%; }
 }
+
+.execution-log-sources { padding: 12px 18px; margin-bottom: 16px; color: var(--muted); font-size: 12px; }
+.execution-log-sources p { margin: 4px 0; }

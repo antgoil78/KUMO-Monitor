@@ -339,16 +339,6 @@ class Graphs:
             record_decision(conn,'dependency','DISPATCH_RETRY_REQUESTED',cascade_id=cascade_id,actor=actor)
         return dict(ok=True, cascadeId=str(cascade_id))
 
-    def retry(self, cascade_id, node_id, actor):
-        from .retries import retry
-        cascade_id,node_id=uuid.UUID(str(cascade_id)),uuid.UUID(str(node_id))
-        try:
-            return retry(self.store,cascade_id,node_id,actor)
-        except (Conflict,LookupError,ValueError) as exc:
-            with self.store.transaction() as conn:
-                record_decision(conn,'dependency-retry','WORKFLOW_RETRY_REJECTED',
-                    cascade_id=cascade_id,actor=actor,sourceNodeId=node_id,reason=str(exc))
-            raise
 
 
 class DependencyWorker:

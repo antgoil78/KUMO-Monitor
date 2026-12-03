@@ -165,7 +165,11 @@ def history():
 @blueprint.route(PREFIX+'/workflows/<workflow_id>/runs/<run_id>/log')
 def execution_log(workflow_id,run_id):
     from .monitor import Monitor
-    return jsonify(encode(Monitor(store()).log(workflow_id,run_id,request.args.get('jobId'))))
+    from .execution_logs import enrich
+    include_snowflake=request.args.get('snowflake','true')
+    if include_snowflake not in ('true','false'):raise ValueError('snowflake must be true or false')
+    payload=Monitor(store()).log(workflow_id,run_id,request.args.get('jobId'))
+    return jsonify(encode(enrich(payload,current_app.extensions.get('task_prototype_log_setup'),include_snowflake=='true')))
 
 
 @blueprint.route(PREFIX+'/graphs/<graph_id>/runs',methods=['POST'])
@@ -201,14 +205,6 @@ def cascade_action(cascade_id,action):
     return jsonify(encode(service.cancel(cascade_id,actor=user) if action=='cancel' else service.retry_dispatch(cascade_id,actor=user)))
 
 
-@blueprint.route(PREFIX+'/cascades/<cascade_id>/nodes/<node_id>/retry',methods=['POST'])
-def retry_workflow(cascade_id,node_id):
-    from .dependencies import Graphs
-    if os.getenv('KUMO_ORCHESTRATION_RUNS_ENABLED','').lower()!='true':raise PermissionError('Execution controls are disabled')
-    actor=current_app.extensions['task_prototype_actor_context']()
-    return jsonify(encode(Graphs(store()).retry(cascade_id,node_id,actor.get('userName') or 'LOCAL_DEV'))),202
-
-
 @blueprint.route(PREFIX+'/cascades/<cascade_id>/nodes/<node_id>/recovery-plan')
 def job_recovery_preview(cascade_id,node_id):
     from .job_recovery import preview
@@ -231,9 +227,10 @@ def recover_workflow_jobs(cascade_id,node_id):
         raise
 
 
-def register(app,actor_context):
+def register(app,actor_context,log_setup=None):
     app.register_blueprint(blueprint)
     app.extensions['task_prototype_actor_context']=actor_context
+    app.extensions['task_prototype_log_setup']=log_setup
 
     @app.cli.group('task-engine')
     def commands():

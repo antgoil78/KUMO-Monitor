@@ -9,6 +9,7 @@ from unittest.mock import patch
 from flask import Flask
 from task_engine.catalog import CatalogConfiguration
 from task_engine.integration import register
+from task_engine.job_recovery import preview,recover
 from task_engine.store import Conflict, WorkflowBusy
 from task_engine.schedules import Scheduler
 from task_engine.decision_monitor import DecisionMonitor
@@ -85,7 +86,7 @@ class JobOnlyTests(unittest.TestCase):
         single=self.single();self.drain();self.outcome(single,'WF2');self.drain()
         row=self.rows_by_name()['WF2']
         self.assertEqual(row['lastResult'],failed)
-        self.assertIsNotNone(row['run']['retry'])
+        self.assertIsNotNone(row['run']['recoveryPlan'])
         self.assertEqual(self.graphs.read(three),original)
         self.assertEqual(self.node(three,'WF4')['state'],'BLOCKED')
         self.assertEqual(len(self.graphs.read(single)['nodes']),1)
@@ -108,13 +109,14 @@ class JobOnlyTests(unittest.TestCase):
     def test_single_job_does_not_supersede_the_failed_workflow_for_existing_recovery(self):
         group=self.start('WF2');self.drain();self.outcome(group,'WF2','FAILED');self.drain()
         independent=self.single();self.drain();self.outcome(independent,'WF2');self.drain()
-        receipt=self.graphs.retry(group,self.node(group,'WF2')['id'],'RECOVERY')
+        node=self.node(group,'WF2')['id'];plan=preview(self.store,group,node)
+        receipt=recover(self.store,group,node,'RECOVERY',dict(previewToken=plan['previewToken']))
         self.assertFalse(receipt['reused'])
 
     def test_job_only_failure_cannot_be_used_to_recover_workflows(self):
         group=self.single();self.drain();self.outcome(group,'WF2','FAILED');self.drain()
-        self.assertIsNone(self.monitor.history({})['runs'][0]['retry'])
-        with self.assertRaises(Conflict):self.graphs.retry(group,self.node(group,'WF2')['id'],'RECOVERY')
+        self.assertIsNone(self.monitor.history({})['runs'][0]['recoveryPlan'])
+        with self.assertRaises(Conflict):preview(self.store,group,self.node(group,'WF2')['id'])
 
     def test_direct_neighbors_block_job_only_but_distant_workflows_can_start(self):
         group=self.single('WF4')

@@ -666,3 +666,5 @@ body:has(.corona-preview),
 body:has(.corona-preview) * {
   font-family: var(--font-body) !important;
 }
+
+.corona-connection.reconnecting i, .corona-connection.unavailable i { background: var(--amber); box-shadow: none; }

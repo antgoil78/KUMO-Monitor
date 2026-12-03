@@ -389,12 +389,16 @@ class ApiTests(unittest.TestCase):
             service.return_value.workflow.side_effect=Conflict('Configuration changed; refresh')
             self.assertEqual(self.client.patch(self.integration.PREFIX+'/configuration/workflows/WF2',json={'revision':1}).status_code,409)
 
-    def test_postgres_monitor_history_and_log_never_bootstrap_or_refresh_snowflake(self):
+    def test_postgres_monitor_history_and_status_only_log_do_not_bootstrap_snowflake(self):
         with patch('task_engine.monitor.Monitor') as service:
-            for name in ['payload','history','log']:getattr(service.return_value,name).return_value=dict(ok=True)
+            for name in ['payload','history']:getattr(service.return_value,name).return_value=dict(ok=True)
+            service.return_value.log.return_value=dict(ok=True,runLog=[],modelProgress=[],testProgress=[],warnings={},
+                snowflakeLogContexts=[dict(runId='native-run',jobId='job',name='SQL job',type='SQL',shared=False)])
             self.assertEqual(self.client.get(self.integration.PREFIX+'/monitor').status_code,200)
             self.assertEqual(self.client.get(self.integration.PREFIX+'/history?limit=2').status_code,200)
-            self.assertEqual(self.client.get(self.integration.PREFIX+'/workflows/workflow/runs/run/log?jobId=job').status_code,200)
+            response=self.client.get(self.integration.PREFIX+'/workflows/workflow/runs/run/log?jobId=job&snowflake=false')
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json['snowflakeLogs']['status'],'NOT_REQUESTED')
             service.return_value.log.assert_called_once_with('workflow','run','job')
 
     def test_postgres_presence_stream_does_not_bootstrap_snowflake(self):
@@ -445,7 +449,7 @@ class ApiTests(unittest.TestCase):
 
     def test_dependency_routes_use_trusted_actor_and_never_bootstrap_snowflake(self):
         with patch('task_engine.dependencies.Graphs') as service,patch.dict(self.application.app.extensions,task_prototype_actor_context=lambda:dict(userName='TRUSTED')):
-            for name in ['status','start','read','cancel','retry_dispatch','retry']:
+            for name in ['status','start','read','cancel','retry_dispatch']:
                 getattr(service.return_value,name).return_value=dict(ok=True)
             self.assertEqual(self.client.get(self.integration.PREFIX+'/graphs').status_code,200)
             self.assertEqual(self.client.post(self.integration.PREFIX+'/graphs/id/runs',json={'requestId':'one'}).status_code,202)
@@ -455,12 +459,12 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.client.post(self.integration.PREFIX+'/cascades/id/retry-dispatch').status_code,200)
             service.return_value.cancel.assert_called_once_with('id',actor='TRUSTED')
             service.return_value.retry_dispatch.assert_called_once_with('id',actor='TRUSTED')
-            self.assertEqual(self.client.post(self.integration.PREFIX+'/cascades/id/nodes/node/retry',json={'actor':'FORGED'}).status_code,202)
-            service.return_value.retry.assert_called_once_with('id','node','TRUSTED')
+            self.assertEqual(self.client.post(self.integration.PREFIX+'/cascades/id/nodes/node/retry',json={'actor':'FORGED'}).status_code,405)
+            service.return_value.retry.assert_not_called()
 
     def test_disabled_execution_controls_block_dependency_mutations(self):
         with patch('task_engine.dependencies.Graphs') as service,patch.dict(os.environ,KUMO_ORCHESTRATION_RUNS_ENABLED='false'):
-            for path in ['/graphs/id/runs','/cascades/id/cancel','/cascades/id/retry-dispatch','/cascades/id/nodes/node/retry']:
+            for path in ['/graphs/id/runs','/cascades/id/cancel','/cascades/id/retry-dispatch']:
                 self.assertEqual(self.client.post(self.integration.PREFIX+path,json={}).status_code,503)
             service.assert_not_called()
 

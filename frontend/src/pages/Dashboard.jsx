@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import PageHeader from '../components/PageHeader.jsx'
 import StatusBadge, { statusKind } from '../components/StatusBadge.jsx'
@@ -92,7 +92,7 @@ function WorkflowActivity({ workflow }) {
   )
 }
 
-function LimAttentionCard({ data, loading, error, onOpen }) {
+function LimAttentionCard({ data, loading, error, onOpen, onRefresh }) {
   const summary = data?.summary || {}
   const attention = data?.attention || []
   const hasAttention = Boolean(data?.hasAttention)
@@ -101,8 +101,8 @@ function LimAttentionCard({ data, loading, error, onOpen }) {
       <div className="card-title-row">
         <div>
           <span className="eyebrow">LIM ingestion control</span>
-          <h3>{loading ? <><LoadingSpinner label="Checking ingestion readiness" /> Checking ingestion readiness…</> : hasAttention ? 'Ingestion needs attention' : 'Ingestion is ready'}</h3>
-          <span>Uses the same readiness and row-count rules as LIM Ingestion.</span>
+          <h3>{loading ? <><LoadingSpinner label="Checking ingestion readiness" /> Checking ingestion readiness…</> : error ? 'Readiness unavailable' : !data ? 'Readiness not checked' : hasAttention ? 'Ingestion needs attention' : 'Ingestion is ready'}</h3>
+          <span>LIM readiness is separate from workflow engine health.</span>
         </div>
         <strong className="lim-attention-count">{loading ? '—' : Number(summary.attentionGroups || 0) + Number(summary.missingGroups || 0)}</strong>
       </div>
@@ -114,13 +114,15 @@ function LimAttentionCard({ data, loading, error, onOpen }) {
           <div><strong>{summary.readyGroups || 0}</strong><span>Ready</span></div>
         </div>
         <div className="lim-attention-list">
-          {!loading && attention.length === 0 && <div className="lim-attention-clear"><i /> No ingestion attention detected.</div>}
+          {!loading && data && attention.length === 0 && <div className="lim-attention-clear"><i /> No ingestion attention detected.</div>}
           {attention.slice(0, 4).map(item => <div className="lim-attention-row" key={`${item.groupName}-${item.subjectArea}`}>
             <i />
             <div><strong>{item.groupName || 'Unknown group'}</strong><span>{item.subjectArea || 'Unknown area'} · {item.statusLabel || item.statusKind}</span></div>
           </div>)}
         </div>
       </>}
+      {!data && !error && !loading && <div className="soft-empty">Check readiness when needed.</div>}
+      <button type="button" className="small-button" disabled={loading} onClick={onRefresh} title="Load current ingestion readiness from Snowflake.">Check LIM readiness</button>
       <button type="button" className="small-button lim-attention-open" onClick={onOpen}>Open LIM Ingestion</button>
     </div>
   )
@@ -166,7 +168,7 @@ function browserName(userAgent) {
   return value ? 'Browser' : 'Unknown'
 }
 
-function PollingInfo({ clients, pollingActive, onClose }) {
+function PollingInfo({ clients, pollingActive, postgres, refreshSeconds, onClose }) {
   const clientCount = clients.length
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="polling-info-title" onMouseDown={event => event.target === event.currentTarget && onClose()}>
@@ -179,7 +181,7 @@ function PollingInfo({ clients, pollingActive, onClose }) {
           </div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
         </div>
-        <div className="polling-client-state"><span className={`topbar-dot ${pollingActive ? 'success' : 'failed'}`} />{pollingActive ? 'Live polling active' : 'Live polling stopped'}</div>
+        <div className="polling-client-state"><span className={`topbar-dot ${pollingActive ? 'success' : 'muted'}`} />{postgres ? `Dashboard snapshots refresh every ${refreshSeconds}s from PostgreSQL. Snowflake background polling is not required.` : pollingActive ? 'Live polling active' : 'Live polling stopped'}</div>
         {clients.length ? <div className="polling-client-list">
           {clients.map((client, index) => (
             <article className="polling-client-row" key={`${client.clientId || client.ipAddress}-${index}`}>
@@ -200,9 +202,11 @@ function PollingInfo({ clients, pollingActive, onClose }) {
   )
 }
 
-export default function Dashboard({ onNavigate }) {
+export default function Dashboard({ onNavigate, buildInfo, realtimeState = 'connecting' }) {
   const [payload, setPayload] = useState(dashboardCache?.payload || null)
   const [health, setHealth] = useState(dashboardCache?.health || null)
+  const [engineHealth, setEngineHealth] = useState(dashboardCache?.engineHealth || null)
+  const fetching = useRef(false)
   const [ping, setPing] = useState(dashboardCache?.ping || null)
   const [session, setSession] = useState(dashboardCache?.session || null)
   const [activeUsers, setActiveUsers] = useState(dashboardCache?.activeUsers || [])
@@ -218,7 +222,11 @@ export default function Dashboard({ onNavigate }) {
     Number(window.sessionStorage.getItem('kumoDashboardClientRefreshSeconds') || 10)
   )
 
+  const postgres = Boolean(health?.postgresEnginePrimary ?? buildInfo?.postgresEnginePrimary)
+
   async function load({ silent = false } = {}) {
+    if (fetching.current) return
+    fetching.current = true
     if (silent) {
       setRefreshing(true)
     } else {
@@ -228,7 +236,9 @@ export default function Dashboard({ onNavigate }) {
 
     try {
       const data = await api.dashboard()
-      const monitorData = data.monitor ? dashboardOverview(data.monitor) : dashboardCache?.payload || null
+      const overview = data.monitor ? dashboardOverview(data.monitor, data.engineHealth) : null
+      const monitorData = overview?.error && dashboardCache?.payload
+        ? { ...dashboardCache.payload, error: overview.error, engine: overview.engine } : overview || dashboardCache?.payload || null
       const healthData = data.health || dashboardCache?.health || null
       const pingData = data.ping || dashboardCache?.ping || null
       const sessionData = data.session || dashboardCache?.session || null
@@ -240,6 +250,7 @@ export default function Dashboard({ onNavigate }) {
       dashboardCache = {
         payload: monitorData,
         health: healthData,
+        engineHealth: data.engineHealth || null,
         ping: pingData,
         session: sessionData,
         activeUsers: usersData,
@@ -251,22 +262,25 @@ export default function Dashboard({ onNavigate }) {
 
       setPayload(monitorData)
       setHealth(healthData)
+      setEngineHealth(data.engineHealth || null)
       setPing(pingData)
       setSession(sessionData)
       setActiveUsers(usersData)
       setRealtime(realtimeData)
       if (data.cache?.dashboardError) setError(`Dashboard cache: ${data.cache.dashboardError}`)
     } catch (err) {
-      if (!dashboardCache) setError(err.message || String(err))
+      setError(`Dashboard refresh failed: ${err.message || String(err)}. Displayed results may be stale.`)
+      setHealth(previous => ({ ...previous, ok: false }))
+      setEngineHealth({ ok: false, error: 'Health checks could not be refreshed', checks: {} })
       if (dashboardCache) {
         setPayload(dashboardCache.payload)
-        setHealth(dashboardCache.health)
         setPing(dashboardCache.ping)
         setSession(dashboardCache.session)
         setActiveUsers(dashboardCache.activeUsers || [])
         setRealtime(dashboardCache.realtime || null)
       }
     } finally {
+      fetching.current = false
       setLoading(false)
       setRefreshing(false)
     }
@@ -287,7 +301,7 @@ export default function Dashboard({ onNavigate }) {
   useEffect(() => {
     function handleRealtime(browserEvent) {
       const event = browserEvent.detail
-      if (event?.type === 'orchestration_update') {
+      if (!postgres && event?.type === 'orchestration_update') {
         const monitorData = dashboardOverview(event.data)
         dashboardCache = { ...(dashboardCache || {}), payload: monitorData }
         setPayload(monitorData)
@@ -333,17 +347,28 @@ export default function Dashboard({ onNavigate }) {
     return () => {
       window.removeEventListener('kumo:realtime', handleRealtime)
     }
-  }, [])
+  }, [postgres])
 
   useEffect(() => {
     load({ silent: Boolean(dashboardCache) })
-    const id = setInterval(() => load({ silent: true }), Math.max(5, refreshIntervalSec || 10) * 1000)
-    return () => clearInterval(id)
+    const refresh = () => { if (document.visibilityState !== 'hidden') load({ silent: true }) }
+    const id = setInterval(refresh, Math.max(5, refreshIntervalSec || 10) * 1000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', refresh) }
   }, [refreshIntervalSec])
 
+  async function loadLimAttention() {
+    setLimAttentionLoading(true)
+    try { setLimAttention(await api.dashboardLimAttention()); setLimAttentionError(null) }
+    catch (err) { setLimAttentionError(err.message || String(err)) }
+    finally { setLimAttentionLoading(false) }
+  }
+
   useEffect(() => {
+    if (!buildInfo && !health) return undefined
+    if (postgres) { setLimAttentionLoading(false); return undefined }
     let cancelled = false
-    const loadLimAttention = () => api.dashboardLimAttention().then(result => {
+    const loadLegacyLimAttention = () => api.dashboardLimAttention().then(result => {
       if (!cancelled) {
         setLimAttention(result)
         setLimAttentionError(null)
@@ -355,10 +380,10 @@ export default function Dashboard({ onNavigate }) {
         setLimAttentionLoading(false)
       }
     })
-    loadLimAttention()
-    const id = window.setInterval(loadLimAttention, 30000)
+    loadLegacyLimAttention()
+    const id = window.setInterval(loadLegacyLimAttention, 30000)
     return () => { cancelled = true; window.clearInterval(id) }
-  }, [])
+  }, [postgres, Boolean(buildInfo || health)])
 
   function updateRefreshInterval(value) {
     const seconds = Number(value)
@@ -368,14 +393,16 @@ export default function Dashboard({ onNavigate }) {
 
   const workflows = payload?.workflows || []
   const summary = payload?.summary || { total: 0, success: 0, failed: 0, running: 0, queued: 0 }
-  const engine = payload?.engine || { status: 'UNKNOWN' }
-  const successRate = percent(summary.success, summary.total)
-  const successEnd = percent(summary.success, summary.total)
-  const runningEnd = percent(Number(summary.success || 0) + Number(summary.running || 0), summary.total)
-  const failedEnd = percent(Number(summary.success || 0) + Number(summary.running || 0) + Number(summary.failed || 0), summary.total)
-  const activeCount = Number(summary.running || 0) + Number(summary.queued || 0)
+  const engine = error ? { status: 'UNKNOWN' } : payload?.engine || { status: 'UNKNOWN' }
+  const unavailable = !payload || Boolean(payload.error && !workflows.length)
+  const successRate = percent(summary.success, summary.resultCount)
+  const successLabel = summary.resultCount ? `${successRate}%` : '—'
+  const successEnd = percent(summary.success, summary.resultCount)
+  const runningEnd = percent(Number(summary.success || 0) + Number(summary.warning || 0), summary.resultCount)
+  const failedEnd = percent(Number(summary.success || 0) + Number(summary.warning || 0) + Number(summary.failed || 0), summary.resultCount)
+  const activeCount = summary.activePlans || 0
   const failedWorkflows = workflows.filter(w => statusKind(w.lastStatus) === 'failed')
-  const runningWorkflows = workflows.filter(w => ['running', 'queued'].includes(statusKind(w.lastStatus)))
+  const activeRequests = payload?.requests || []
   const recent = workflows
     .filter(workflow => workflow.lastStartTime)
     .slice()
@@ -386,19 +413,21 @@ export default function Dashboard({ onNavigate }) {
   const snowflakeOk = Boolean(ping?.ok)
   const connectedClients = Number(realtime?.clientCount || 0)
   const pollingActive = Boolean(realtime?.pollingActive)
-  const engineKind = engine.status === 'READY' ? 'success' : statusKind(engine.status)
+  const engineKind = engine.status === 'READY' ? 'success' : engine.status === 'DEGRADED' ? 'queued' : statusKind(engine.status)
+  const checks = engineHealth?.checks || {}
+  const healthTone = value => value === true ? 'success' : value === false ? 'failed' : 'muted'
   const engineOk = ['success', 'running'].includes(engineKind)
 
   return (
     <section className="page dashboard-page">
       <PageHeader breadcrumb="Pages / Dashboard" title="Dashboard" subtitle="Operational overview of KUMO workflows and platform health." actions={<div className="dashboard-top-actions">
           <div className="topbar-status">
-            <span className={`topbar-dot ${snowflakeOk ? 'success' : mockMode ? 'queued' : 'failed'}`} />
-            <span title={ping?.error || ''}>{mockMode ? 'Mock mode' : snowflakeOk ? 'Snowflake connected' : 'Snowflake check failed'}</span>
+            <span className={`topbar-dot ${postgres ? 'muted' : snowflakeOk ? 'success' : mockMode ? 'queued' : 'muted'}`} />
+            <span title={ping?.error || ''}>{postgres ? 'Snowflake on demand' : mockMode ? 'Mock mode' : snowflakeOk ? 'Snowflake connected' : 'Snowflake not checked'}</span>
           </div>
           <button type="button" className="topbar-status realtime-status" onClick={() => setShowPollingInfo(true)} aria-label="Show client polling information">
-            <span className={`topbar-dot ${pollingActive ? 'success' : 'failed'}`} />
-            <span>{connectedClients} client{connectedClients === 1 ? '' : 's'} · {pollingActive ? 'polling on' : 'polling off'}</span>
+            <span className={`topbar-dot ${realtimeState === 'connected' ? 'success' : 'muted'}`} />
+            <span>{connectedClients} client{connectedClients === 1 ? '' : 's'} · {refreshIntervalSec}s refresh</span>
             <span className="realtime-info-icon" aria-hidden="true">i</span>
           </button>
           <label className="topbar-refresh-control">
@@ -409,40 +438,40 @@ export default function Dashboard({ onNavigate }) {
           </label>
         </div>} />
 
-      {error && <div className="alert error">{error}</div>}
-      {payload?.error && <div className="alert warning">Backend fallback: {payload.error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {payload?.error && <div className="alert warning" role="alert">Workflow snapshot: {payload.error}. Last available results may be shown.</div>}
       {payload?.warming && <LoadingState>Loading workflows and jobs…</LoadingState>}
       {loading && !payload && <LoadingState>Loading dashboard…</LoadingState>}
 
       <div className="metric-grid vision-grid-4">
         <MetricCard
           label="Total workflows"
-          value={loading ? '—' : summary.total}
-          delta={`${successRate}% OK`}
+          value={loading || unavailable ? '—' : summary.total}
+          delta={summary.resultCount ? `${successLabel} OK` : 'No completed results'}
           tone="success"
           icon="▦"
           footer={`${summary.jobs || 0} assigned jobs · ${summary.enabledJobs || 0} enabled`}
         />
         <MetricCard
-          label="Currently active"
-          value={loading ? '—' : activeCount}
+          label="Active execution plans"
+          value={loading || unavailable ? '—' : activeCount}
           delta={`${summary.running || 0} running`}
           tone="running"
           icon="▶"
-          footer={`${summary.queued || 0} queued / pending`}
+          footer={`${summary.queued || 0} queued · ${summary.planned || 0} planned · ${summary.blocked || 0} blocked · ${summary.needsReview || 0} need review`}
         />
         <MetricCard
-          label="Failed workflow runs"
-          value={loading ? '—' : summary.failed}
+          label="Latest failed results"
+          value={loading || unavailable ? '—' : summary.failed}
           delta={summary.failed ? 'Needs attention' : 'Clean' }
           tone={summary.failed ? 'failed' : 'success'}
           icon="!"
-          footer={`${summary.failedJobs || 0} failed jobs in displayed runs`}
+          footer={`${summary.failedJobs || 0} latest failed job results`}
         />
         <MetricCard
-          label="Successful latest runs"
-          value={loading ? '—' : summary.success}
-          delta={`${successRate}% success`}
+          label="Latest successful results"
+          value={loading || unavailable ? '—' : summary.success}
+          delta={`${successLabel} success`}
           tone="success"
           icon="✓"
           footer={`${summary.scheduled || 0} workflows with schedules enabled`}
@@ -450,7 +479,7 @@ export default function Dashboard({ onNavigate }) {
       </div>
 
       <div className="dashboard-layout session-layout">
-        <LimAttentionCard data={limAttention} loading={limAttentionLoading} error={limAttentionError} onOpen={() => onNavigate?.('fileIngestion')} />
+        <LimAttentionCard data={limAttention} loading={limAttentionLoading} error={limAttentionError} onOpen={() => onNavigate?.('fileIngestion')} onRefresh={loadLimAttention} />
 
         <ActiveUsersCard users={activeUsers} currentUserName={session?.userName} />
 
@@ -458,36 +487,42 @@ export default function Dashboard({ onNavigate }) {
           <div className="card-title-row">
             <div>
               <h3>Workflow Success Rate</h3>
-              <span>Current run status</span>
+              <span>Latest completed workflow results</span>
             </div>
           </div>
           <div
             className="radial-meter status-meter"
             style={{
-              background: `conic-gradient(var(--green) 0 ${successEnd}%, var(--blue) ${successEnd}% ${runningEnd}%, var(--red) ${runningEnd}% ${failedEnd}%, rgba(255,255,255,0.08) ${failedEnd}% 100%)`
+              background: `conic-gradient(var(--green) 0 ${successEnd}%, var(--amber) ${successEnd}% ${runningEnd}%, var(--red) ${runningEnd}% ${failedEnd}%, rgba(255,255,255,0.08) ${failedEnd}% 100%)`
             }}
           >
             <div className="radial-core">
-              <strong>{successRate}%</strong>
-              <span>{summary.success || 0}/{summary.total || 0} OK</span>
+              <strong>{successLabel}</strong>
+              <span>{summary.success || 0}/{summary.resultCount || 0} successful</span>
             </div>
           </div>
           <div className="status-meter-legend">
             <span className="success"><i />{summary.success || 0} OK</span>
-            <span className="running"><i />{summary.running || 0} Running</span>
+            <span className="queued"><i />{summary.warning || 0} Warning</span>
             <span className="failed"><i />{summary.failed || 0} Failed</span>
           </div>
         </div>
 
         <div className="vision-card health-card">
           <div className="card-title-row">
-            <div><h3>Health Checks</h3><span>Application runtime and Snowflake session</span></div>
+            <div><h3>Health Checks</h3><span>PostgreSQL workflow engine and browser connection</span></div>
           </div>
           <div className="health-list">
-            <HealthCheck label="Backend API" detail={health?.app || 'KUMO Monitor'} ok={Boolean(health?.ok)} />
-            <HealthCheck label="Snowflake session" detail={ping?.mode || health?.snowflakeConnectionMode || 'unknown'} ok={snowflakeOk || mockMode} tone={mockMode ? 'queued' : undefined} />
+            <HealthCheck label="Backend API" detail={health?.ok ? 'Responding' : health?.ok === false ? 'Unreachable' : 'Connecting'} tone={healthTone(health?.ok)} />
+            {postgres ? <>
+              <HealthCheck label="PostgreSQL" detail={checks.database === true ? 'Available' : checks.database === false ? 'Unavailable' : 'Not checked'} tone={healthTone(checks.database)} />
+              <HealthCheck label="Workflow configuration" detail={checks.configuration === true && checks.schema === true ? 'Ready' : engineHealth?.error || 'Not ready'} tone={healthTone(checks.configuration === false || checks.schema === false ? false : checks.configuration && checks.schema)} />
+              <HealthCheck label="Execution worker" detail={checks.worker === true ? 'Healthy · heartbeat received' : checks.worker === false ? 'Unavailable · no recent heartbeat' : 'Not checked'} tone={healthTone(checks.worker)} />
+              <HealthCheck label="Scheduler" detail={checks.scheduler === true ? 'Healthy · heartbeat received' : checks.scheduler === false ? 'Unavailable · no recent heartbeat' : 'Not checked'} tone={healthTone(checks.scheduler)} />
+              <HealthCheck label="Snowflake execution" detail={health?.snowflakeConfigured === false ? 'Not configured' : 'On demand · no continuous session required'} tone={health?.snowflakeConfigured === false ? 'failed' : 'muted'} />
+            </> : <HealthCheck label="Snowflake session" detail={ping?.mode || health?.snowflakeConnectionMode || 'unknown'} ok={snowflakeOk || mockMode} tone={mockMode ? 'queued' : !ping ? 'muted' : undefined} />}
             <HealthCheck label="Workflow engine" detail={engine.status || 'UNKNOWN'} ok={engineOk} tone={engineKind} />
-            <HealthCheck label="Backend polling" detail={`${pollingActive ? 'Active' : 'Stopped'} · ${connectedClients} connected client${connectedClients === 1 ? '' : 's'}`} ok={pollingActive} />
+            <HealthCheck label="Browser connection" detail={`Realtime ${realtimeState} · snapshots refresh every ${refreshIntervalSec}s`} tone={realtimeState === 'connected' ? 'success' : realtimeState === 'reconnecting' || realtimeState === 'unavailable' ? 'queued' : 'muted'} />
           </div>
         </div>
 
@@ -513,19 +548,19 @@ export default function Dashboard({ onNavigate }) {
         <div className="vision-card active-card">
           <div className="card-title-row">
             <div>
-              <h3>Active Workflows</h3>
-              <span>Running and queued workflows with job progress</span>
+              <h3>Current Execution Plans</h3>
+              <span>Workflow status within each active plan</span>
             </div>
           </div>
-          {runningWorkflows.length === 0 ? (
-            <div className="soft-empty">No active workflows right now.</div>
-          ) : runningWorkflows.slice(0, 5).map(workflow => (
-            <div className="active-run" key={workflow.workflowId}>
+          {activeRequests.length === 0 ? (
+            <div className="soft-empty">No active execution plans.</div>
+          ) : activeRequests.slice(0, 8).map(request => (
+            <div className="active-run" key={`${request.cascadeId || request.runId}:${request.workflowId}`}>
               <div>
-                <strong>{workflow.workflowName}</strong>
-                <span>{workflow.lastStatus || 'UNKNOWN'}</span>
+                <strong>{request.workflowName}{request.mode === 'JOB_ONLY' ? ' · Job only' : ''}</strong>
+                <span>Plan {(request.cascadeId || request.runId || '').slice(0, 8)} · <StatusBadge status={request.displayStatus} /></span>
               </div>
-              <ProgressBar progress={workflow.progress} status={workflow.lastStatus} />
+              <ProgressBar progress={{ ...request.progress, done: request.progress.finished }} status={request.status} />
             </div>
           ))}
         </div>
@@ -534,7 +569,7 @@ export default function Dashboard({ onNavigate }) {
           <div className="card-title-row">
             <div>
               <h3>Recent Activity</h3>
-              <span>Latest workflow runs</span>
+              <span>Latest completed workflow runs</span>
             </div>
           </div>
           <div className="activity-list">
@@ -546,11 +581,11 @@ export default function Dashboard({ onNavigate }) {
           <div className="card-title-row">
             <div>
               <h3>Attention</h3>
-              <span>Failed latest runs</span>
+              <span>Latest completed failures</span>
             </div>
           </div>
           {failedWorkflows.length === 0 ? (
-            <div className="soft-empty success-text">No failed workflows in latest status.</div>
+            <div className="soft-empty success-text">No failed latest workflow results.</div>
           ) : failedWorkflows.slice(0, 5).map(workflow => (
             <div className="risk-row" key={workflow.workflowId}>
               <span>×</span>
@@ -562,7 +597,7 @@ export default function Dashboard({ onNavigate }) {
           ))}
         </div>
       </div>
-      {showPollingInfo && <PollingInfo clients={realtime?.clients || []} pollingActive={pollingActive} onClose={() => setShowPollingInfo(false)} />}
+      {showPollingInfo && <PollingInfo clients={realtime?.clients || []} pollingActive={pollingActive} postgres={postgres} refreshSeconds={refreshIntervalSec} onClose={() => setShowPollingInfo(false)} />}
     </section>
   )
 }
