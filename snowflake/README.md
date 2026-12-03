@@ -627,6 +627,11 @@ python backend/migrations/apply_stage_command_parameters.py --environment-table 
 It replaces only the selected environment's command resolver, preserves grants,
 rejects unrelated source drift and verifies stage/SQL/dbt command resolution
 without executing the returned commands or starting workflows.
+For the approved older DEV resolver, it also installs the existing shared dbt
+full-refresh behavior so DEV and TST resolve the same definitions consistently.
+If DEV has no `LIM_STAGE` environment parameter yet, first run
+`backend/migrations/add_dev_lim_stage_parameter.sql`. It adds the DEV stage
+address only when that parameter is absent and preserves existing values.
 
 dbt targets can appear in the target field or as `--target [DBT_TARGET]` in the
 command, but conflicting targets fail. Existing `--vars` must be a JSON object;

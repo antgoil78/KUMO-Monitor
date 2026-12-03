@@ -23,6 +23,13 @@ class StageCommandMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'drift'):
             migration.needs_update(self.previous.replace('vars.runId = runId', "vars.runId = 'changed'"), self.desired)
 
+    def test_approved_pre_full_refresh_resolver_can_be_aligned_without_accepting_other_drift(self):
+        older = self.previous.replace(migration.FULL_REFRESH_BLOCK.replace('\\', '\\\\').replace("'", "''"), '', 1)
+        self.assertNotEqual(older, self.previous)
+        self.assertTrue(migration.needs_update(older, self.desired))
+        with self.assertRaisesRegex(ValueError, 'drift'):
+            migration.needs_update(older.replace('vars.runId = runId', "vars.runId = 'changed'"), self.desired)
+
     def cursor(self, stage='@KUMO_TST.CUSTOM.INGEST_STAGE', live=None):
         cursor = MagicMock()
         current = [self.previous if live is None else live]
@@ -39,7 +46,10 @@ class StageCommandMigrationTests(unittest.TestCase):
                 command = definition.get('sqlCommand')
                 resolved = ('SELECT $1 FROM ' + stage if command and '[LIM_STAGE]' in command
                             else command or "EXECUTE DBT PROJECT EXAMPLE ARGS = 'build' WRITEBACK = FALSE")
-                cursor.fetchone.return_value = {'RESULT': json.dumps({'ok': True, 'execSql': resolved})}
+                result = {'ok': True, 'execSql': resolved}
+                if definition.get('fullRefresh'):
+                    result.update(fullRefresh=True, dbtCommand='build --select tag:daily --full-refresh')
+                cursor.fetchone.return_value = {'RESULT': json.dumps(result)}
             return cursor
 
         cursor.execute.side_effect = execute
@@ -73,7 +83,7 @@ class StageCommandMigrationTests(unittest.TestCase):
         self.assertEqual(len(ddl), 1)
         self.assertIn('COPY GRANTS', ddl[0])
         calls = [sql for sql in statements if sql.startswith('CALL')]
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
         self.assertTrue(all(sql.startswith('CALL KUMO_TST.MONITOR_APP.SP_RESOLVE_WORKFLOW_COMMAND(') for sql in calls))
         self.assertFalse(any(sql.startswith(('EXECUTE', 'COPY', 'INSERT', 'UPDATE', 'DELETE', 'ALTER TASK')) for sql in statements))
         cursor = self.cursor(live=self.desired)

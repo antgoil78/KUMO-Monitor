@@ -2,6 +2,7 @@
 
 --apply replaces only the selected environment's shared resolver with COPY
 GRANTS. Verification resolves commands without executing them or starting jobs.
+Older approved resolvers also receive the shared dbt full-refresh behavior.
 """
 import argparse
 import json
@@ -16,6 +17,12 @@ from snowflake.connector import DictCursor
 
 
 STAGE_FUNCTION = r'function stageReference(value) { return /^@[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$/.test(value); }' + '\n'
+FULL_REFRESH_BLOCK = """    if (definition.fullRefresh === true) {
+      if (['build', 'run', 'seed'].indexOf(tokens[0]) < 0) fail('Full refresh is supported for dbt build, run and seed');
+      if (args.indexOf('--full-refresh') < 0 && args.indexOf('-f') < 0) args.push('--full-refresh');
+      result.fullRefresh = true;
+    }
+"""
 
 
 def needs_update(live, desired):
@@ -24,7 +31,8 @@ def needs_update(live, desired):
         return False
     previous = replace_once(expected, STAGE_FUNCTION, '')
     previous = replace_once(previous, '!identifier(value) && !stageReference(value) &&', '!identifier(value) &&')
-    if actual != previous:
+    older = replace_once(previous, FULL_REFRESH_BLOCK, '')
+    if actual not in (previous, older):
         raise ValueError('Review live command resolver drift before deployment')
     return True
 
@@ -60,6 +68,7 @@ def run(table, apply=False):
              'SELECT $1 FROM ' + stage),
             (dict(workflowType='SQL', sqlCommand='SELECT 1'), 'SELECT 1'),
             (dict(workflowType='DBT', dbtCommand='build --select tag:daily'), None),
+            (dict(workflowType='DBT', dbtCommand='build --select tag:daily', fullRefresh=True), None),
         ]
         for definition, expected in cases:
             cursor.execute(f'CALL {procedure}(PARSE_JSON(%s), NULL)', (json.dumps(definition),))
@@ -69,6 +78,8 @@ def run(table, apply=False):
             matches = result.get('execSql') == expected if expected else result.get('execSql', '').endswith("' WRITEBACK = FALSE")
             if not result.get('ok') or not matches:
                 raise RuntimeError('Command resolution verification failed for ' + definition['workflowType'])
+            if definition.get('fullRefresh') and (not result.get('fullRefresh') or '--full-refresh' not in result.get('dbtCommand', '')):
+                raise RuntimeError('Full-refresh command resolution verification failed')
         return dict(applied=True, environment_table=table,
                     updated_procedures=[signature] if change else [],
                     resolution_verified=True, workflows_executed=False)

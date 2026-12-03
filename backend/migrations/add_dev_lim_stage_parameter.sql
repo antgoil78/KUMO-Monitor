@@ -1,0 +1,13 @@
+-- Match TST's portable stage parameter while keeping the DEV stage address.
+-- Preserve an existing value; the resolver migration validates its configuration.
+INSERT INTO KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS
+    (INSTANCE_NAME, PARAMETER_GROUP, PARAMETER_KEY, PARAMETER_VALUE,
+     VALUE_TYPE, DESCRIPTION, IS_SECRET, ACTIVE_FL)
+SELECT 'DEFAULT', 'ENVIRONMENT', 'LIM_STAGE',
+       '@KUMO_DEV.META.AZURE_LIM_STAGE', 'STRING',
+       'Named LIM stage reference for portable SQL workflow commands.', FALSE, TRUE
+WHERE NOT EXISTS (
+    SELECT 1 FROM KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS
+    WHERE INSTANCE_NAME = 'DEFAULT' AND PARAMETER_GROUP = 'ENVIRONMENT'
+      AND PARAMETER_KEY = 'LIM_STAGE'
+);
