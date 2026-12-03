@@ -6,8 +6,8 @@ ALTER SERVICE KUMO_DEV.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION $$
     "containers": [
       {
         "name": "monitor",
-        "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-251-1-799c40ddc563",
-        "sha256": "@sha256:bb881de2eaeb457383b56332efbd752c18663d55a11d4b46e78a04fe4a6afd20",
+        "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-253-1-3b3bb5c0214d",
+        "sha256": "@sha256:d74aae40ce46957a789193fb422b6983b7a7995aca79e0dd8f828f4facc31d65",
         "env": {
           "KUMO_ENVIRONMENT_TABLE": "KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS",
           "KUMO_ENV": "DEV",
