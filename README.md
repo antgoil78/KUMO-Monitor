@@ -40,6 +40,22 @@ prevent partial recovery. A new complete workflow run is needed when its plan
 configuration is incompatible. **Recover plan…** is the only failed-plan
 recovery action; whole-workflow Retry is no longer available.
 
+## Dashboard and health
+
+With the PostgreSQL engine primary, Dashboard reads the same PostgreSQL Monitor
+projection as the Monitor page. Latest completed results remain separate from
+per-workflow statuses in active plans; finished plans disappear from the active
+list. Unassigned jobs do not count as workflows. Success rate uses completed
+workflow results, while independent job runs do not replace workflow outcomes.
+
+Dashboard snapshots refresh every ten seconds by default (adjustable in the
+page), pause in hidden tabs, and continue if the SSE connection reconnects.
+Health checks read PostgreSQL readiness: database, schema, catalog and worker/
+scheduler heartbeats. `/api/health` remains a lightweight application discovery
+endpoint; runtime readiness is separate. Idle Snowflake is shown as on demand,
+not unavailable. Dashboard refreshes never open a Snowflake connection. LIM
+readiness is an explicit **Check LIM readiness** action in this mode.
+
 ## Local configuration
 
 Runtime secrets are loaded from `.env`. This file is ignored by Git and should

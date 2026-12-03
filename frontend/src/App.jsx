@@ -70,14 +70,14 @@ export default function App() {
     window.addEventListener('kumo:configuration-source', change)
     return () => window.removeEventListener('kumo:configuration-source', change)
   }, [])
-  const [realtimeConnected, setRealtimeConnected] = useState(false)
+  const [realtimeState, setRealtimeState] = useState('connecting')
   const [snowflakeStatus, setSnowflakeStatus] = useState(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.localStorage.getItem('kumoSidebarCollapsed') === 'true')
   const Page = pages[page] || Dashboard
   const serviceEnvironment = buildInfo?.deploymentEnvironment ?? buildInfo?.environment
-  const postgresPage = ['orchestrationMonitor', 'orchestrationWorkflow', 'orchestrationDependencies', 'orchestrationJob', 'orchestrationHistory'].includes(page)
+  const postgresPage = ['dashboard', 'orchestrationMonitor', 'orchestrationWorkflow', 'orchestrationDependencies', 'orchestrationJob', 'orchestrationHistory', 'orchestrationFlow'].includes(page)
     || (page === 'executionLog' && pageContext.orchestration?.source === 'POSTGRES')
-  const postgresView = !!buildInfo?.taskPrototypeEnabled && postgresPage && (buildInfo.postgresEnginePrimary || orchestrationSource !== 'SNOWFLAKE')
+  const postgresView = !!buildInfo?.taskPrototypeEnabled && (buildInfo.postgresEnginePrimary || (postgresPage && orchestrationSource !== 'SNOWFLAKE'))
 
   useEffect(() => {
     if (buildInfo?.legacyEngineRetired && (['monitor', 'dependencies'].includes(page)
@@ -90,21 +90,22 @@ export default function App() {
     let cancelled = false
     let source = null
     let sessionReady = false
-    setRealtimeConnected(false)
+    setRealtimeState('connecting')
     function syncPresence() {
       if (cancelled) return
       if (document.visibilityState === 'hidden' || !sessionReady || !buildInfo) {
         source?.close()
         source = null
-        setRealtimeConnected(false)
+        setRealtimeState(document.visibilityState === 'hidden' ? 'paused' : 'connecting')
         return
       }
       if (source) return
-      const sourceChoice = buildInfo.taskPrototypeEnabled && postgresPage && (buildInfo.postgresEnginePrimary || orchestrationSource !== 'SNOWFLAKE') ? 'POSTGRES' : 'SNOWFLAKE'
+      const sourceChoice = postgresView ? 'POSTGRES' : 'SNOWFLAKE'
       source = createKumoEventSource((event) => {
-        if (event?.type === 'connected' || event?.type === 'heartbeat') setRealtimeConnected(true)
+        if (event?.type === 'connected' || event?.type === 'heartbeat') setRealtimeState('connected')
         window.dispatchEvent(new CustomEvent('kumo:realtime', { detail: event }))
-      }, () => setRealtimeConnected(false), { page, orchestrationSource: sourceChoice })
+      }, () => setRealtimeState('reconnecting'), { page, orchestrationSource: sourceChoice })
+      if (!source) setRealtimeState('unavailable')
     }
     document.addEventListener('visibilitychange', syncPresence)
     // Register this browser's current Snowflake identity before opening the
@@ -203,8 +204,8 @@ export default function App() {
             <button type="button" className="corona-menu" aria-label={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'} title={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'} aria-expanded={!sidebarCollapsed} onClick={toggleSidebar}>☰</button>
             <EnvironmentBadge environment={serviceEnvironment} />
             <div className="corona-top-actions">
-              <span className={`corona-connection ${realtimeConnected ? 'connected' : 'disconnected'}`} title="Live server-to-browser event stream"><i /> Realtime {realtimeConnected ? 'connected' : 'reconnecting'}</span>
-              {postgresView ? <span className="corona-connection" title="Snowflake is contacted when tasks need execution, status checks or cleanup."><i /> Snowflake on demand</span> : <span className={`corona-connection ${snowflakeStatus?.ok ? 'connected' : 'disconnected'}`} title={snowflakeStatus?.error || `Snowflake ${snowflakeStatus?.mode || 'connection'}`}><i /> Snowflake {snowflakeStatus?.ok ? 'connected' : 'unavailable'}</span>}
+              <span className={`corona-connection ${realtimeState}`} title="Server-to-browser connection. Workflow snapshots continue to refresh through the API if the event stream reconnects."><i /> Realtime {realtimeState}</span>
+              {postgresView ? <span className="corona-connection" title="Snowflake is contacted when tasks need execution, status checks or cleanup."><i /> Snowflake on demand</span> : <span className={`corona-connection ${!buildInfo || !snowflakeStatus ? 'connecting' : snowflakeStatus.ok ? 'connected' : 'disconnected'}`} title={snowflakeStatus?.error || `Snowflake ${snowflakeStatus?.mode || 'connection'}`}><i /> Snowflake {!buildInfo || !snowflakeStatus ? 'not checked' : snowflakeStatus.ok ? 'connected' : 'unavailable'}</span>}
               <button type="button" className={`corona-settings-button ${page === 'settings' ? 'active' : ''}`} aria-label="Open settings" title="Settings" onClick={() => navigate('settings')}><span aria-hidden="true">⚙</span></button>
               <button type="button" className="corona-logout-button" aria-label="Log out of KUMO Monitor" title="Log out" onClick={logout}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10" /></svg>
@@ -215,7 +216,7 @@ export default function App() {
         )}
         <RuntimeConfigContext.Provider value={buildInfo?.objectContext || null}>
           {identityReady
-            ? <Page {...pageContext} onNavigate={navigate} buildInfo={buildInfo} />
+            ? <Page {...pageContext} onNavigate={navigate} buildInfo={buildInfo} realtimeState={realtimeState} />
             : <div className="loading-state">Resolving Snowflake user…</div>}
         </RuntimeConfigContext.Provider>
       </main>

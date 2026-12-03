@@ -1,5 +1,6 @@
 """Monitor polling follows live SSE connections, rather than recent HTTP requests."""
 import sys
+from contextlib import ExitStack
 import threading
 import unittest
 from pathlib import Path
@@ -90,6 +91,8 @@ class ClientLifecycleTests(unittest.TestCase):
         self.broker.unsubscribe(client)
 
     def test_dashboard_reads_the_shared_workflow_cache_without_legacy_queries(self):
+        primary = patch.object(config, 'POSTGRES_ENGINE_PRIMARY', False)
+        primary.start(); self.addCleanup(primary.stop)
         snapshot = dict(ok=True, rows=[dict(WORKFLOW_ID='new-workflow', jobs=[])], submissions=[], runsEnabled=True)
         application.orchestration_cache.get.return_value = snapshot
         with patch.object(application, '_health_snapshot', return_value={}), \
@@ -159,6 +162,65 @@ class ReaderDemandTests(unittest.TestCase):
             worker.start(); self.assertTrue(blocked.wait(1)); read.assert_not_called()
             client=broker.subscribe(); worker.join(2); broker.unsubscribe(client)
             self.assertFalse(worker.is_alive()); read.assert_called_once_with('query')
+
+
+class PostgresDashboardTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        for target in ('_health_snapshot', '_runtime_refresh_settings', '_realtime_runtime_state'):
+            self.stack.enter_context(patch.object(application, target, return_value={}))
+        self.stack.enter_context(patch.object(application, '_live_active_users', return_value=[]))
+        self.stack.enter_context(patch.object(config, 'POSTGRES_ENGINE_PRIMARY', True))
+        self.store = self.stack.enter_context(patch('task_engine.integration.store'))
+        self.monitor = self.stack.enter_context(patch('task_engine.monitor.Monitor'))
+        self.ready = self.stack.enter_context(patch('task_engine.runtime.readiness'))
+        self.snapshot = dict(ok=True, source='POSTGRES', rows=[], runsEnabled=True)
+        self.checks = dict(ok=True, checks=dict(database=True, schema=True, configuration=True, worker=True, scheduler=True))
+        self.monitor.return_value.payload.return_value = self.snapshot
+        self.ready.return_value = self.checks
+        self.client = application.app.test_client()
+
+    def read(self):
+        with patch.object(application.orchestration_cache, 'get', side_effect=AssertionError('Old cache must not be used')), \
+             patch.object(application.sf, 'connection', side_effect=AssertionError('No Snowflake connection')), \
+             patch.object(application, '_ensure_environment', side_effect=AssertionError('No Snowflake bootstrap')):
+            response = self.client.get('/api/dashboard')
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def test_primary_dashboard_reads_postgres_and_actual_runtime_checks_without_snowflake(self):
+        data = self.read()
+        self.assertEqual(data['monitor'], self.snapshot)
+        self.assertEqual(data['engineHealth'], self.checks)
+        self.assertEqual(data['source'], 'POSTGRES')
+        self.assertEqual(data['ping']['status'], 'ON_DEMAND')
+        self.monitor.assert_called_once_with(self.store.return_value)
+        self.ready.assert_called_once_with(self.store.return_value)
+
+    def test_stopped_scheduler_is_reported_without_marking_database_unavailable(self):
+        self.checks['ok'] = False; self.checks['checks']['scheduler'] = False
+        data = self.read()
+        self.assertFalse(data['engineHealth']['ok'])
+        self.assertTrue(data['engineHealth']['checks']['database'])
+        self.assertFalse(data['engineHealth']['checks']['scheduler'])
+
+    def test_postgres_failure_does_not_fall_back_to_old_workflow_statuses(self):
+        self.monitor.return_value.payload.side_effect = ConnectionError('offline')
+        self.ready.side_effect = ConnectionError('offline')
+        data = self.read()
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['monitor']['source'], 'POSTGRES')
+        self.assertTrue(data['monitor']['error'])
+        self.assertFalse(data['engineHealth']['checks']['database'])
+        self.assertIsNone(data['engineHealth']['checks']['worker'])
+
+    def test_missing_postgres_configuration_remains_a_visible_health_failure(self):
+        self.store.side_effect = ValueError('missing configuration')
+        data = self.read()
+        self.assertFalse(data['ok'])
+        self.assertFalse(data['engineHealth']['checks']['database'])
+        self.monitor.assert_not_called(); self.ready.assert_not_called()
 
 
 if __name__ == '__main__': unittest.main()
