@@ -570,8 +570,9 @@ test('job-only confirmation submits only the selected job without workflow scope
   expect(state.writes[0].body).toMatchObject({ workflowId: wf, jobId: job, includeChildren: false })
   expect(Object.keys(state.writes[0].body).sort()).toEqual(['includeChildren','jobId','requestId','workflowId'])
   expect(state.requests.filter(path => path.endsWith('/plan'))).toEqual([])
-  await expect(page.locator('.om-parent').first()).toContainText('Job only')
-  await expect(page.locator('.om-parent').first().locator('.om-last-run')).toContainText('SUCCESS')
+  const display = page.locator('.om-parent').filter({ has: page.getByRole('button', { name: 'Execution history for WF1', exact: true }) })
+  await expect(display).toContainText('Job only')
+  await expect(display.locator('.om-last-run')).toContainText('SUCCESS')
   pgOnly(state)
 })
 
@@ -1355,7 +1356,7 @@ test('column sorting defaults to workflow name and compares dates and durations 
   const names = page.locator('.om-parent .om-workflow-link strong')
   await expect(names).toHaveText(['DBT workflow', 'Unassigned jobs', 'WF1', 'WF2'])
   const headers = page.locator('.om-monitor-table thead')
-  await expect(headers.getByRole('columnheader', { name: 'Sort by Workflow', exact: true })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(headers.getByRole('columnheader', { name: 'Workflow', exact: true })).toHaveAttribute('aria-sort', 'ascending')
   state.data.rows[0].WORKFLOW_NAME = 'WF10'
   state.data.rows[0].lastResult = { status: 'SUCCESS', start: '2026-11-23T00:00:00Z', end: '2026-11-23T00:01:00Z' }
   state.data.rows[1].lastResult = { status: 'SUCCESS', start: '2026-11-22T23:00:00Z', end: '2026-11-22T23:10:00Z' }
@@ -1375,7 +1376,7 @@ test('column sorting defaults to workflow name and compares dates and durations 
   await expect(names).toHaveText(['WF2', 'WF10', 'DBT workflow', 'Unassigned jobs'])
   await expect(jobs).toHaveText(['WF1 job', 'AAA second job'])
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
-  await expect(headers.getByRole('columnheader', { name: 'Sort by Duration', exact: true })).toHaveAttribute('aria-sort', 'descending')
+  await expect(headers.getByRole('columnheader', { name: 'Duration', exact: true })).toHaveAttribute('aria-sort', 'descending')
   expect(state.writes).toEqual([])
   expect(state.errors).toEqual([])
 })
