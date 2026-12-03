@@ -23,11 +23,11 @@ const snowflake = {execute({sqlText}) {
   queries.push(sqlText);
   if (sqlText.includes('SP_GET_ENVIRONMENT()')) return rows([[new Function('snowflake', input.environmentSource)(snowflake)]]);
   if (sqlText.includes('FROM IDENTIFIER(?)')) return rows(Object.entries(input.parameters).map(([key, value]) =>
-    [key, value.value, value.active ?? true, value.secret ?? false, value.type ?? 'STRING']));
-  if (sqlText === 'SELECT CURRENT_DATABASE(), CURRENT_SCHEMA()') return rows([[input.database, 'MONITOR_META']]);
+    [key, value.value, value.active ?? true, value.secret ?? false, value.type ?? 'STRING', value.role ?? null]));
+  if (sqlText === 'SELECT CURRENT_DATABASE()' || sqlText === 'SELECT CURRENT_DATABASE(), CURRENT_SCHEMA()') return rows([[input.database, 'MONITOR_META']]);
   throw new Error('Unexpected SQL execution: ' + sqlText);
 }};
-process.stdout.write(JSON.stringify({result: resolve(snowflake, input.definition, input.runId ?? null), queries}));
+process.stdout.write(JSON.stringify({result: input.helper ? new Function('snowflake', input.environmentSource)(snowflake) : resolve(snowflake, input.definition, input.runId ?? null), queries}));
 """
 
 
@@ -54,19 +54,69 @@ class WorkflowCommandResolverTests(unittest.TestCase):
         for command in ('run', 'seed'):
             self.assertTrue(self.resolve(dict(jobType='DBT', dbtCommand=command, fullRefresh=True))['ok'])
 
-    def resolve(self, definition, environment="DEV", changes=None, run_id=RUN_ID):
+    def resolve(self, definition, environment="DEV", changes=None, run_id=RUN_ID, helper=False):
         values = {"DATABASE": "KUMO_" + environment, "MONITOR_APP_SCHEMA": "MONITOR_APP",
                   "META_SCHEMA": "MONITOR_META", "APP_SCHEMA": "META", "RAW_SCHEMA": "RAW_LIM", "DBT_SCHEMA": "DBT" if environment == "TST" else "DBT_APP",
                   "DBT_PROJECT": "KUMO_" + environment, "DBT_TARGET": "kumo_" + environment}
         parameters = {key: {"value": value} for key, value in values.items()}
-        parameters.update(changes or {})
+        for key, value in (changes or {}).items():
+            if value is None:
+                parameters.pop(key, None)
+            else:
+                parameters[key] = value
         result = subprocess.run(["node", "-e", NODE], input=json.dumps({
             "source": SOURCE.read_text(), "environmentSource": SOURCE.with_name("environment_context.js").read_text(), "database": "KUMO_" + environment,
-            "parameters": parameters, "definition": definition, "runId": run_id,
+            "parameters": parameters, "definition": definition, "runId": run_id, "helper": helper,
         }), text=True, capture_output=True, check=True)
         result = json.loads(result.stdout)
         self.assertTrue(all((query.strip().startswith("SELECT") or "SP_GET_ENVIRONMENT()" in query) for query in result["queries"]))
         return result["result"]
+
+    def test_custom_strings_object_paths_and_renames_need_no_code_change(self):
+        value = "daily O'Reilly / export"
+        result = self.resolve(dict(jobType='SQL', sqlCommand="CALL [DESTINATION]('[EXPORT_LABEL]')"),
+                              changes={'DESTINATION': {'value': 'OTHER_DB.UTIL.EXPORT'}, 'EXPORT_LABEL': {'value': value}})
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['execSql'], "CALL OTHER_DB.UTIL.EXPORT('daily O''Reilly / export')")
+        renamed = dict(EXPORT_LABEL=None, NEW_LABEL={'value': value})
+        result = self.resolve(dict(jobType='SQL', sqlCommand="SELECT '[NEW_LABEL]'"), changes=renamed)
+        self.assertTrue(result['ok'], result)
+        old = self.resolve(dict(jobType='SQL', sqlCommand="SELECT '[EXPORT_LABEL]'"), changes=renamed)
+        self.assertFalse(old['ok'])
+        self.assertIn('EXPORT_LABEL', old['error'])
+
+    def test_every_builtin_can_be_renamed_while_internal_routing_and_dbt_defaults_keep_working(self):
+        values = dict(DATABASE='KUMO_DEV', MONITOR_APP_SCHEMA='MONITOR_APP', META_SCHEMA='MONITOR_META',
+                      APP_SCHEMA='META', RAW_SCHEMA='RAW_LIM', DBT_SCHEMA='DBT_APP',
+                      DBT_PROJECT='KUMO_DEV', DBT_TARGET='kumo_DEV')
+        changes = {key: None for key in values}
+        changes.update({'MY_' + key: dict(value=value, role=key) for key, value in values.items()})
+        result = self.resolve(dict(jobType='SQL', sqlCommand="SELECT * FROM [MY_DATABASE].[MY_RAW_SCHEMA].X"), changes=changes)
+        self.assertEqual(result['execSql'], 'SELECT * FROM KUMO_DEV.RAW_LIM.X')
+        old = self.resolve(dict(jobType='SQL', sqlCommand="SELECT '[DATABASE]'"), changes=changes)
+        self.assertFalse(old['ok'])
+        dbt = self.resolve(dict(jobType='DBT', dbtCommand='build'), changes=changes)
+        self.assertTrue(dbt['ok'], dbt)
+        self.assertEqual((dbt['dbtProjectFqn'], dbt['dbtTarget']), ('KUMO_DEV.DBT_APP.KUMO_DEV', 'kumo_DEV'))
+        environment = self.resolve({}, changes=changes, helper=True)
+        self.assertTrue(all(environment[key] == value for key, value in values.items()))
+        self.assertIn('MY_DATABASE', environment['_parameters'])
+        self.assertNotIn('DATABASE', environment['_parameters'])
+        changes['DATABASE'] = dict(value='An ordinary string')
+        environment = self.resolve({}, changes=changes, helper=True)
+        self.assertEqual(environment['DATABASE'], 'KUMO_DEV')
+        result = self.resolve(dict(jobType='SQL', sqlCommand="SELECT '[DATABASE]'"), changes=changes)
+        self.assertEqual(result['execSql'], "SELECT 'An ordinary string'")
+        dbt = self.resolve(dict(jobType='DBT', dbtCommand='build'), changes=changes)
+        self.assertTrue(dbt['ok'], dbt)
+        self.assertEqual(dbt['dbtProjectFqn'], 'KUMO_DEV.DBT_APP.KUMO_DEV')
+
+    def test_unused_routing_rows_are_not_required_for_sql_and_runtime_database_is_not_hardcoded(self):
+        result = self.resolve(dict(jobType='SQL', sqlCommand="SELECT '[MY_VALUE]'"), changes={
+            'DATABASE': None, 'META_SCHEMA': None, 'DBT_TARGET': None, 'MY_VALUE': dict(value='anything')})
+        self.assertEqual(result['execSql'], "SELECT 'anything'")
+        self.assertNotIn('KUMO_DEV', SOURCE.read_text())
+        self.assertNotIn('SP_GET_ENVIRONMENT', SOURCE.read_text())
 
     def test_same_sql_definition_routes_to_each_environment(self):
         definition = {"workflowType": "SQL", "sqlCommand": "CALL [DATABASE].[MONITOR_APP_SCHEMA].SP_LOAD_RAW_LIM_INCREMENTAL_PERSIST('[DATABASE]'); SELECT '[run_id]'"}
@@ -77,15 +127,14 @@ class WorkflowCommandResolverTests(unittest.TestCase):
             self.assertIn(RUN_ID, result["execSql"])
         self.assertIn("[DATABASE]", definition["sqlCommand"])
 
-    def test_raw_schema_is_rendered_and_required_even_without_a_raw_command(self):
+    def test_only_referenced_parameters_are_required(self):
         result = self.resolve({"workflowType": "SQL", "sqlCommand": "SELECT * FROM [DATABASE].[RAW_SCHEMA].RAW_LIM_PYMT"},
                               changes={"RAW_SCHEMA": {"value": "LANDING"}})
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["execSql"], "SELECT * FROM KUMO_DEV.LANDING.RAW_LIM_PYMT")
         result = self.resolve({"workflowType": "SQL", "sqlCommand": "SELECT 1"},
                               changes={"RAW_SCHEMA": {"value": "RAW_LIM", "active": False}})
-        self.assertFalse(result["ok"])
-        self.assertIn("RAW_SCHEMA", result["error"])
+        self.assertTrue(result["ok"], result)
 
     def test_named_stage_parameters_resolve_for_copy_and_preview_in_each_environment(self):
         definition = {"workflowType": "SQL", "sqlCommand": (
@@ -176,11 +225,13 @@ class WorkflowCommandResolverTests(unittest.TestCase):
     def test_saved_resolver_definition_matches_the_executable_source(self):
         from apply_workflow_command_templates import logical_body
         ddl = next((SOURCE.parents[2] / "snowflake/ddl/KUMO_DEV/MONITOR_APP/procedures").glob("SP_RESOLVE_WORKFLOW_COMMAND__*.sql"))
-        source = SOURCE.read_text().replace("[DATABASE].[META_SCHEMA].SP_GET_ENVIRONMENT", "KUMO_DEV.MONITOR_META.SP_GET_ENVIRONMENT")
+        source = SOURCE.read_text().replace("[ENVIRONMENT_TABLE]", "KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS")
         self.assertEqual(logical_body(ddl.read_text()).strip(), source.strip())
 
     def test_conflicting_database_invalid_json_and_unfinished_commands_are_rejected(self):
         result = self.resolve({"workflowType": "SQL", "sqlCommand": "SELECT 1"}, changes={"DATABASE": {"value": "KUMO_TST"}})
+        self.assertTrue(result["ok"], result)
+        result = self.resolve({"workflowType": "DBT", "dbtCommand": "build"}, changes={"DATABASE": {"value": "KUMO_TST"}})
         self.assertFalse(result["ok"])
         for command in ("build --vars invalid", "build --vars '[]'", "build --select 'unfinished", "build --target [DBT_TARGET] --target [DBT_TARGET]"):
             self.assertFalse(self.resolve({"workflowType": "DBT", "dbtCommand": command})["ok"])

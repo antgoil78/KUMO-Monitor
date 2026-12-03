@@ -98,7 +98,7 @@ def graphs():
 @blueprint.route(PREFIX+'/configuration/<kind>',methods=['PUT'])
 @blueprint.route(PREFIX+'/configuration/jobs',defaults={'kind':'jobs'},methods=['POST'])
 @blueprint.route(PREFIX+'/configuration/workflows',defaults={'kind':'workflows'},methods=['POST'])
-@blueprint.route(PREFIX+'/configuration/<kind>/<object_id>',methods=['PATCH'])
+@blueprint.route(PREFIX+'/configuration/<kind>/<object_id>',methods=['PATCH','DELETE'])
 def configuration(kind=None,object_id=None):
     from .configuration import Configuration
     from .catalog import CatalogConfiguration,master
@@ -107,6 +107,9 @@ def configuration(kind=None,object_id=None):
         return jsonify(encode(service.read()))
     actor=current_app.extensions['task_prototype_actor_context']().get('userName') or 'LOCAL_DEV'
     body=request.get_json(silent=True)
+    if request.method=='DELETE':
+        if not isinstance(service,CatalogConfiguration):raise ValueError('Deletion requires the complete workflow catalog')
+        return jsonify(encode(service.delete(kind,object_id,body,actor)))
     if request.method=='POST':
         if not isinstance(service,CatalogConfiguration):raise ValueError('Import the complete workflow catalog before creating jobs or workflows')
         create=service.create_workflow if kind=='workflows' else service.create_job

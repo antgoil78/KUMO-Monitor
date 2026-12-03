@@ -41,15 +41,20 @@ ENVIRONMENT_PARAMETER_KEYS = (
 
 def apply_environment(rows):
     """Use the shared parameter store; reject missing, secret or unsafe routing."""
-    parameters = {}
+    parameters, roles = {}, {}
     for row in rows:
         key = row["PARAMETER_KEY"]
         if key in parameters:
             raise ValueError(f"Duplicate environment parameter: {key}")
         parameters[key] = row
+        role = row.get("PARAMETER_ROLE")
+        if role:
+            if role in roles:
+                raise ValueError(f"Duplicate environment parameter role: {role}")
+            roles[role] = row
     values = {}
     for key in ENVIRONMENT_PARAMETER_KEYS:
-        row = parameters.get(key, {})
+        row = roles.get(key, parameters.get(key, {}))
         value = row.get("PARAMETER_VALUE")
         if (not row.get("ACTIVE_FL") or row.get("IS_SECRET") or row.get("VALUE_TYPE") != "STRING"
                 or not isinstance(value, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", value)):

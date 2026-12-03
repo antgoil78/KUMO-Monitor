@@ -33,16 +33,24 @@ async function setup(page, target = 'orchestrationWorkflow') {
       if (state.fail) return route.fulfill({ status: 503, json: { error: 'Prototype database unavailable' } })
       if (req.method() !== 'GET') {
         const payload = req.postDataJSON()
-        state.mutations.push({ path, payload })
+        state.mutations.push({ path, payload, method: req.method() })
         if (state.conflict) return route.fulfill({ status: 409, json: { error: 'Configuration changed in another editor. Close this dialog and refresh before saving again.' } })
         if (path === prefix) state.data.rows = payload.rows
-        if (path.includes('/workflows/')) {
+        if (path.includes('/workflows/') && req.method() !== 'DELETE') {
           const w = state.data.workflows.find(w => w.WORKFLOW_ID === path.split('/').at(-1))
           Object.assign(w, { WORKFLOW_NAME: payload.workflowName, JOB_EXECUTION_MODE: payload.jobExecutionMode, IS_ENABLED: payload.enabled })
         }
-        if (path.includes('/jobs/')) {
+        if (path.includes('/jobs/') && req.method() !== 'DELETE') {
           const j = state.data.jobs.find(j => j.JOB_ID === path.split('/').at(-1))
           Object.assign(j, { JOB_NAME: payload.jobName, SQL_COMMAND: payload.sqlCommand, IS_ENABLED: payload.enabled })
+        }
+        if (req.method() === 'DELETE') {
+          const id = path.split('/').at(-1)
+          if (path.includes('/workflows/')) {
+            state.data.workflows = state.data.workflows.filter(w => w.WORKFLOW_ID !== id)
+            state.data.rows = state.data.rows.filter(row => row.workflowId !== id)
+          }
+          if (path.includes('/jobs/')) state.data.jobs = state.data.jobs.filter(j => j.JOB_ID !== id)
         }
         if (path === `${prefix}/workflows` && req.method() === 'POST') {
           const id = `created-workflow-${state.mutations.length}`
@@ -102,7 +110,7 @@ test('existing workflow editor saves master settings with revision and survives 
   await dialog.getByLabel('Job execution', { exact: true }).selectOption('PARALLEL')
   await dialog.getByLabel('Workflow enabled', { exact: true }).uncheck()
   await expect(dialog.getByLabel('Schedule enabled')).toBeDisabled()
-  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'Save workflow' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.mutations[0].payload).toMatchObject({ revision: 1, workflowName: 'WF2 revised', jobExecutionMode: 'PARALLEL', enabled: false })
@@ -325,5 +333,62 @@ test('existing Job page uses the same PostgreSQL master and revision', async ({ 
   await page.getByRole('button', { name: 'Save job', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.mutations[0]).toMatchObject({ path: `${prefix}/jobs/WF2-sql`, payload: { revision: 1, jobName: 'Updated SQL' } })
+  expectPostgresOnly(state)
+})
+
+
+test('removing jobs and workflow links enables confirmed revision guarded workflow deletion', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: 'Edit workflow WF1', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Remove every job and save')
+  expect(state.mutations).toEqual([])
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Show jobs for WF1', exact: true }).click()
+  await page.getByRole('button', { name: 'Remove WF1 SQL from WF1', exact: true }).click()
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  expect(state.mutations[0]).toMatchObject({ path: `${prefix}/job-order`, payload: { revision: 1, orders: [{ workflowId: 'WF1', jobIds: [] }] } })
+  await page.getByRole('button', { name: 'Edit workflow WF1', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Remove every parent and child')
+  expect(state.mutations).toHaveLength(1)
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  // The dependency editor removes these links; reload its resulting catalog.
+  state.data.rows = state.data.rows.map(row => !row.jobId ? { ...row, parentId: null } : row)
+  await page.reload()
+  await page.getByRole('button', { name: 'Edit workflow WF1', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  expect(state.mutations).toHaveLength(1)
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm delete', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(state.mutations[1]).toMatchObject({ method: 'DELETE', path: `${prefix}/workflows/WF1`, payload: { revision: 2 } })
+  await expect(page.getByRole('button', { name: 'Edit workflow WF1', exact: true })).toHaveCount(0)
+  expectPostgresOnly(state)
+})
+
+test('job deletion requires unassignment and retains revision on server conflict', async ({ page }) => {
+  const state = await setup(page)
+  await page.getByRole('button', { name: 'Show jobs for WF2', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit job WF2 SQL', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Remove')
+  expect(state.mutations).toHaveLength(0)
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  state.data.assignments = state.data.assignments.filter(a => a.JOB_ID !== 'WF2-sql')
+  await page.reload()
+  // The reusable definition is still available in the Jobs catalog.
+  await page.goto('/?page=orchestrationJob')
+  await page.getByRole('button', { name: /GENERAL/ }).click()
+  await page.getByRole('row').filter({ hasText: 'WF2 SQL' }).getByRole('button', { name: 'Edit', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  state.conflict = true
+  await dialog.getByRole('button', { name: 'Confirm delete', exact: true }).click()
+  await expect(dialog).toContainText('Configuration changed in another editor')
+  expect(state.mutations[0]).toMatchObject({ method: 'DELETE', path: `${prefix}/jobs/WF2-sql`, payload: { revision: 1 } })
+  state.conflict = false
+  await dialog.getByRole('button', { name: 'Confirm delete', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('row').filter({ hasText: 'WF2 SQL' })).toHaveCount(0)
   expectPostgresOnly(state)
 })

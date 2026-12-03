@@ -118,7 +118,7 @@ def read_source():
     settings=Settings.from_environment()
     with sf.connection_scope(force_service=True):
         config.apply_environment(sf.query_service(
-            f'SELECT PARAMETER_KEY,PARAMETER_VALUE,VALUE_TYPE,ACTIVE_FL,IS_SECRET FROM {config.PARAMETER_STORE} '
+            f"SELECT PARAMETER_KEY,PARAMETER_VALUE,VALUE_TYPE,ACTIVE_FL,IS_SECRET, GET(OBJECT_CONSTRUCT(*), 'PARAMETER_ROLE')::VARCHAR AS PARAMETER_ROLE FROM {config.PARAMETER_STORE} "
             "WHERE INSTANCE_NAME='DEFAULT' AND PARAMETER_GROUP='ENVIRONMENT'",include_context=False))
         if config.ORCHESTRATION_NAMESPACE != settings.metadata_namespace or config.APP_NAMESPACE != settings.namespace:
             raise ValueError('Import source namespace must match the task engine environment')
@@ -211,13 +211,15 @@ class CatalogConfiguration:
                 record_revision(conn,graph)
             return graph
 
-    def change(self,body,actor,mutate):
+    def change(self,body,actor,mutate,before=None):
         from psycopg.types.json import Jsonb
         if not isinstance(body,dict) or type(body.get('revision')) is not int:raise ValueError('Supply the loaded configuration revision')
         with self.store.transaction() as conn:
             graph=self.graph(conn)
             if graph['revision']!=body['revision']:raise Conflict('Configuration changed in another editor. Close this dialog and refresh before saving again.')
-            raw=deepcopy(graph['definition']['catalog']);mutate(raw)
+            raw=deepcopy(graph['definition']['catalog'])
+            if before:before(conn,graph,raw)
+            mutate(raw)
             definition=compile_catalog(dict(key=CATALOG_KEY,name=graph['name'],enabled=graph['enabled'],catalog=raw))
             if digest(definition)!=graph['definition_hash']:
                 graph=conn.execute('''UPDATE kumo_task_engine.dependency_graphs SET definition=%s,definition_hash=%s,revision=revision+1,
@@ -231,6 +233,34 @@ class CatalogConfiguration:
                         AND plan->>'workflowId'=ANY(%s) RETURNING *""",(str(actor)[:256],str(graph['id']),disabled)).fetchall()
                     for schedule in paused:Schedules.audit(conn,schedule,'PAUSED',actor,reason='Workflow disabled')
             return self.payload(conn,graph)
+
+    def delete(self,kind,identity,body,actor):
+        if not isinstance(body,dict) or set(body)!={'revision'}:
+            raise ValueError('Supply only the loaded configuration revision')
+        if kind not in ('workflows','jobs'):raise LookupError('Unknown catalog definition')
+        field='WORKFLOW_ID' if kind=='workflows' else 'JOB_ID'
+        def mutate(raw):
+            if not any(row[field]==identity for row in raw[kind]):raise LookupError('Definition not found')
+            if kind=='workflows':
+                if any(r['WORKFLOW_ID']==identity and r.get('JOB_ID') for r in raw['raw_records']):
+                    raise Conflict('Remove all job assignments and save the workflow before deleting it')
+                if any((not r.get('JOB_ID') and r['WORKFLOW_ID']==identity and r.get('PARENT_ID')) or r.get('PARENT_ID')==identity
+                       for r in raw['raw_records']):
+                    raise Conflict('Remove every parent and child workflow dependency before deleting this workflow')
+                raw['raw_records']=[r for r in raw['raw_records'] if r['WORKFLOW_ID']!=identity]
+            elif any(r.get('JOB_ID')==identity or r.get('PARENT_ID')==identity for r in raw['raw_records']):
+                raise Conflict('Remove this job from every workflow and save before deleting it')
+            raw[kind]=[row for row in raw[kind] if row[field]!=identity]
+        def before(conn,graph,raw):
+            from .admission import outstanding
+            keys=[workflow_key(identity)] if kind=='workflows' else []
+            if outstanding(conn,graph['id'],keys,job_ids=[identity] if kind=='jobs' else [],shared_all=kind=='jobs'):
+                raise Conflict('Wait for outstanding executions using this definition to finish before deleting it')
+            if kind=='workflows' and conn.execute("""SELECT id FROM kumo_task_engine.schedules
+                    WHERE enabled AND plan->>'graphId'=%s AND plan->>'workflowId'=%s LIMIT 1""",
+                    (str(graph['id']),identity)).fetchone():
+                raise Conflict('Pause this workflow\'s schedules before deleting it')
+        return self.change(body,actor,mutate,before=before)
 
     def create_workflow(self,body,actor):
         identity=str(uuid.uuid4())
@@ -313,7 +343,7 @@ class CatalogConfiguration:
         known={j['JOB_ID'] for j in raw['jobs']}
         if any(i not in known for i in ids):raise ValueError('Assigned job not found')
         current={r['JOB_ID']:r for r in raw['raw_records'] if r['WORKFLOW_ID']==identity and r.get('JOB_ID')}
-        if not set(current).issubset(ids):raise ValueError('Removing job assignments is not supported yet')
+        raw['raw_records']=[r for r in raw['raw_records'] if r['WORKFLOW_ID']!=identity or not r.get('JOB_ID') or r['JOB_ID'] in ids]
         for index,job in enumerate(ids):
             row=current.get(job)
             if row is None:

@@ -13,6 +13,7 @@ function fail(message) { throw new Error(message); }
 function sqlEscape(value) { return String(value).replace(/''/g, "''''"); }
 function identifier(value) { return /^[A-Za-z_][A-Za-z0-9_$]*$/.test(value); }
 function stageReference(value) { return /^@[A-Za-z_][A-Za-z0-9_$]*(?:\\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$/.test(value); }
+function objectReference(value) { return /^[A-Za-z_][A-Za-z0-9_$]*(?:\\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$/.test(value); }
 function shellQuote(value) {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : "''" + value.replace(/''/g, "''\\"''\\"''") + "''";
 }
@@ -37,11 +38,30 @@ try {
   var sampleRunId = ''00000000-0000-0000-0000-000000000000'';
   var runId = P_RUN_ID === null || P_RUN_ID === undefined ? sampleRunId : String(P_RUN_ID);
   if (!/^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(runId)) fail(''Invalid workflow run ID'');
-  var contextRows = snowflake.execute({sqlText: "CALL KUMO_DEV.MONITOR_META.SP_GET_ENVIRONMENT()"});
-  contextRows.next();
-  var environment = contextRows.getColumnValue(1);
-  if (typeof environment === ''string'') environment = JSON.parse(environment);
-  var parameters = environment._parameters, used = Object.create(null);
+  // Owner''s rights bind CURRENT_DATABASE() to the resolver''s own database.
+  var context = snowflake.execute({sqlText: ''SELECT CURRENT_DATABASE()''});
+  context.next();
+  var database = String(context.getColumnValue(1));
+  // Deployment binds the shared bootstrap address; parameter names remain data.
+  var parameterTable = ''KUMO_DEV.MONITOR_META.APPLICATION_PARAMETERS'';
+  var rows = snowflake.execute({sqlText: `
+    SELECT PARAMETER_KEY, CASE WHEN IS_SECRET THEN NULL ELSE PARAMETER_VALUE END,
+           ACTIVE_FL, IS_SECRET, VALUE_TYPE, GET(OBJECT_CONSTRUCT(*), ''PARAMETER_ROLE'')::VARCHAR
+      FROM IDENTIFIER(?)
+     WHERE INSTANCE_NAME = ''DEFAULT'' AND PARAMETER_GROUP = ''ENVIRONMENT''
+  `, binds: [parameterTable]});
+  var parameters = Object.create(null), roles = Object.create(null), used = Object.create(null);
+  while (rows.next()) {
+    var key = String(rows.getColumnValue(1));
+    if (Object.prototype.hasOwnProperty.call(parameters, key)) fail(''Duplicate environment parameter: '' + key);
+    parameters[key] = {value: rows.getColumnValue(2), active: rows.getColumnValue(3),
+                       secret: rows.getColumnValue(4), type: rows.getColumnValue(5)};
+    var role = rows.getColumnValue(6);
+    if (role) {
+      if (roles[role]) fail(''Duplicate environment parameter role: '' + role);
+      roles[role] = key;
+    }
+  }
   function parameter(key) {
     if (key === ''run_id'') return runId;
     var entry = parameters[key];
@@ -49,12 +69,11 @@ try {
     if (entry.secret) fail(''Secret parameters cannot be used in workflow commands: ['' + key + '']'');
     if (entry.value === null || String(entry.value).trim() === '''') fail(''Empty environment parameter: ['' + key + '']'');
     var value = String(entry.value);
-    if ([''DATABASE'', ''MONITOR_APP_SCHEMA'', ''META_SCHEMA'', ''APP_SCHEMA'', ''RAW_SCHEMA'', ''DBT_SCHEMA'', ''DBT_PROJECT'', ''DBT_TARGET''].indexOf(key) >= 0 &&
-        (!identifier(value) || entry.type !== ''STRING'')) fail(''Invalid identifier parameter: ['' + key + '']'');
     used[key] = value;
     return value;
   }
-  var database = parameter(''DATABASE'');
+
+  function routing(role) { return parameter(roles[role] || role); }
 
   function render(text, mode) {
     text = String(text || '''');
@@ -78,7 +97,7 @@ try {
           if (mode === ''sql'') {
             if (quote === "''") value = sqlEscape(value);
             else if (quote === ''"'') value = value.replace(/"/g, ''""'');
-            else if (!identifier(value) && !stageReference(value) && !/^-?\\d+(?:\\.\\d+)?$/.test(value))
+            else if (!objectReference(value) && !stageReference(value) && !/^-?\\d+(?:\\.\\d+)?$/.test(value))
               fail(''Put ['' + token[1] + ''] inside single quotes when used as a string value'');
           }
           output += value; i += token[0].length; continue;
@@ -99,10 +118,11 @@ try {
     if (!result.sqlCommand) fail(''SQL command is required'');
     result.execSql = result.sqlCommand;
   } else if (workflowType === ''DBT'') {
-    result.dbtProjectFqn = render(definition.dbtProjectFqn || ''[DATABASE].[DBT_SCHEMA].[DBT_PROJECT]'', ''identifier'').trim();
-    result.dbtTarget = render(definition.dbtTarget || ''[DBT_TARGET]'', ''identifier'').trim();
+    result.dbtProjectFqn = (definition.dbtProjectFqn ? render(definition.dbtProjectFqn, ''identifier'') :
+      [''DATABASE'', ''DBT_SCHEMA'', ''DBT_PROJECT''].map(routing).join(''.'')).trim();
+    result.dbtTarget = (definition.dbtTarget ? render(definition.dbtTarget, ''identifier'') : routing(''DBT_TARGET'')).trim();
     if (!/^[A-Za-z_][A-Za-z0-9_$]*(?:\\.[A-Za-z_][A-Za-z0-9_$]*){2}$/.test(result.dbtProjectFqn)) fail(''Invalid resolved dbt project name'');
-    if (result.dbtProjectFqn.split(''.'')[0].toUpperCase() !== database.toUpperCase()) fail(''The dbt project must belong to [DATABASE]'');
+    if (result.dbtProjectFqn.split(''.'')[0].toUpperCase() !== database.toUpperCase()) fail(''The dbt project must belong to the resolver database'');
     if (!identifier(result.dbtTarget)) fail(''Invalid resolved dbt target'');
     var tokens = splitArgs(String(definition.dbtCommand || '''').trim());
     if (tokens.length && tokens[0].toLowerCase() === ''dbt'') tokens.shift();
