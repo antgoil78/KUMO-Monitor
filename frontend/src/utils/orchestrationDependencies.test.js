@@ -1,8 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addWorkflowParent, createRunPreview, evaluateDependency, removeWorkflowParent, sampleConfiguration, validateConfiguration } from './orchestrationDependencies.js'
+import { addWorkflowParent, createRunPreview, evaluateDependency, removeWorkflowParent, sampleConfiguration, validateConfiguration, workflowParentIssue } from './orchestrationDependencies.js'
 
 const fresh = () => structuredClone(sampleConfiguration)
+
+test('canvas validates duplicate and transitive parent links across multiple parents without treating jobs as workflows', () => {
+  const rows = addWorkflowParent(fresh(), 'wf2', { parentId: 'wf3' })
+  assert.match(workflowParentIssue(rows, 'wf1', 'wf2'), /cycle/)
+  assert.match(workflowParentIssue(removeWorkflowParent(rows, 'wf2'), 'wf1', 'wf2'), /cycle/)
+  assert.match(workflowParentIssue(rows, 'wf3', 'wf2'), /cycle/)
+  assert.match(workflowParentIssue(rows, 'wf2', 'wf3'), /already exists/)
+  assert.match(workflowParentIssue(rows, 'wf1', 'wf1'), /own parent/)
+  assert.match(workflowParentIssue(rows, 'wf1', 'wf2-job2'), /Choose a parent workflow/)
+  assert.equal(workflowParentIssue(rows, 'wf2', 'wf1', 'wf2'), '')
+  assert.equal(workflowParentIssue(fresh(), 'wf2', 'wf3'), '')
+})
 
 test('adding and removing parents keeps workflow identities, conditions and job assignments valid', () => {
   const original = fresh()
