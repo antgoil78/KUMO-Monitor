@@ -1,0 +1,13 @@
+.workflow-flow-dependency-rules { position: absolute; top: 82px; left: 18px; right: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.workflow-flow-dependency-rules .button { padding: 4px 8px; font-size: 11px; }
+.dependency-canvas { position: relative; }
+.dependency-canvas .dependency-drop-valid .workflow-flow-group { outline: 3px solid #53d397; outline-offset: 4px; background: #193d31; }
+.dependency-canvas .dependency-drop-invalid .workflow-flow-group { outline: 3px solid #ff787c; outline-offset: 4px; background: #44252c; }
+.dependency-canvas .react-flow__edge { cursor: pointer; }
+.dependency-canvas .react-flow__node.dragging { opacity: .7; }
+.dependency-canvas-feedback { min-height: 38px; padding: 8px 0; color: #a6bdd9; font-size: 12px; }
+.dependency-canvas-empty { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
+.od-relationship { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px; border: 1px solid #35445b; background: #151b25; border-radius: 4px; }
+.od-relationship span { color: #858a9b; }
+.od-parent-summary { margin: 12px 0 0; }
+.od-parent-summary li { margin: 5px 0; }

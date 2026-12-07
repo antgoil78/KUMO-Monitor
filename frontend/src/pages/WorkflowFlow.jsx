@@ -6,7 +6,7 @@ import { api } from '../api.js'
 import ConfigurationSource, { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import LoadingState from '../components/LoadingState.jsx'
 import PageHeader from '../components/PageHeader.jsx'
-import StatusBadge from '../components/StatusBadge.jsx'
+import WorkflowNode, { ExecutionSummary } from '../components/WorkflowNode.jsx'
 import useOrchestrationMonitor, { activeWorkflowStatuses, applySubmission } from '../utils/useOrchestrationMonitor.js'
 import { dagExecution, dagTone, dependencyScope } from '../utils/workflowDag.js'
 import { RunWorkflowDialog } from './WorkflowExecution.jsx'
@@ -123,34 +123,6 @@ function buildGraph(payload, expandedWorkflows) {
   return { nodes, jobEdges, dependencies }
 }
 
-function WorkflowNode({ id, data }) {
-  const handlesVisible = data.isRelationshipFocus || data.isRelationshipRelated
-  return (
-    <div className={`workflow-flow-group tone-${data.tone} ${data.isRelationshipFocus ? 'relationship-focus' : ''}`}>
-      {(data.inputs || []).map((input, index) => <Handle key={`in-${input.port}`} id={`in-${input.port}`} type="target" position={Position.Left} className={`workflow-flow-handle ${handlesVisible ? 'visible' : ''}`} style={{ top: `${32 + index * 24}%`, background: input.color }} />)}
-      <div className="workflow-flow-group-icon" aria-hidden="true">⌘</div>
-      <div className="workflow-flow-group-copy"><span>Workflow</span><strong>{data.label}</strong><small>{data.description}</small></div>
-      <div className="workflow-flow-expand-state">
-        <span>{data.jobCount} jobs</span>
-        <button className="nodrag nowheel" type="button" aria-label={`${data.expanded ? 'Collapse' : 'Expand'} ${data.label} jobs`} aria-expanded={data.expanded} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); data.onToggle(id) }}>{data.expanded ? '−' : '+'}</button>
-      </div>
-      <ExecutionSummary data={data} />
-      <div className="workflow-flow-run-row">
-        <button className="button nodrag nowheel" type="button" aria-label={`Run ${data.label}`} disabled={Boolean(data.runUnavailable)} title={data.runUnavailable || `Start ${data.label}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); data.onRun(id) }}>▶ Run</button>
-        <small title={data.waitDetails || data.runUnavailable}>{data.waitDetails || data.runUnavailable}</small>
-      </div>
-      {(data.outputs || []).map((output, index) => <Handle key={`out-${output.port}`} id={`out-${output.port}`} type="source" position={Position.Right} className={`workflow-flow-handle ${handlesVisible ? 'visible' : ''}`} style={{ top: `${32 + index * 24}%`, background: output.color }} />)}
-    </div>
-  )
-}
-
-function ExecutionSummary({ data }) {
-  return <div className="workflow-flow-execution" title={data.waitDetails}>
-    <div aria-label="Last result"><small>Last result</small><StatusBadge status={data.result} showIcon={false} /></div>
-    <div aria-label="State"><small>State</small><span><StatusBadge status={data.state} count={data.state === 'WAITING' ? data.waitingCount : undefined} showIcon={false} />{data.waitingCount > 0 && data.state !== 'WAITING' && <StatusBadge status="WAITING" count={data.waitingCount} showIcon={false} />}</span></div>
-  </div>
-}
-
 function JobNode({ data }) {
   return (
     <div className="workflow-flow-job" title={data.command || data.label}>
@@ -165,7 +137,7 @@ function JobNode({ data }) {
 
 const nodeTypes = { workflow: WorkflowNode, job: JobNode }
 
-export default function WorkflowFlow() {
+export default function WorkflowFlow({ onNavigate }) {
   const selection = useConfigurationSource()
   const { source } = selection
   const [graph, setGraph] = useState(null)
@@ -298,7 +270,7 @@ export default function WorkflowFlow() {
   }
 
   return <section className="page workflow-flow-page">
-    <PageHeader breadcrumb="Workflow / DAG View" title="DAG View" subtitle={`Live workflow dependencies from ${graph?.source || 'the configured orchestration catalog'}.`} actions={<button className="button" type="button" onClick={() => { load(); live.refresh() }} disabled={loading || !source}>↻ Refresh</button>} />
+    <PageHeader breadcrumb="Workflow / DAG View" title="DAG View" subtitle={`Live workflow dependencies from ${graph?.source || 'the configured orchestration catalog'}.`} actions={<div className="workflow-flow-edit-actions"><button className="button" type="button" disabled={!source} onClick={() => onNavigate('orchestrationDependencies', { initialView: 'canvas' })}>Edit dependencies</button><button className="button" type="button" onClick={() => { load(); live.refresh() }} disabled={loading || !source}>↻ Refresh</button></div>} />
     <ConfigurationSource selection={selection} revision={graph?.configurationRevision} />
     {error && <div className="alert error" role="alert">{error}</div>}
     {live.error && <div className="alert error" role="alert">Live updates interrupted: {live.error}. Reconnecting automatically. <button className="button" type="button" onClick={live.refresh}>Retry live status</button></div>}

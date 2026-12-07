@@ -64,6 +64,19 @@ const node = (page, id) => page.locator(`.react-flow__node-workflow[data-id="${i
 const position = node => node.evaluate(el => el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\)/).slice(1).map(Number))
 const tick = page => page.clock.runFor(2100)
 const zoom = page => page.locator('.react-flow__viewport').evaluate(el => Number(el.style.transform.match(/scale\(([\d.]+)\)/)[1]))
+
+test('Edit dependencies opens the drag and drop canvas from DAG View', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/orchestration/task-engine/configuration', route => route.fulfill({ json: {
+    ok: true, source: 'POSTGRES', revision: 'r1', workflows, rows: workflows.map(row => ({
+      id: row.WORKFLOW_ID, workflowId: row.WORKFLOW_ID, name: row.WORKFLOW_NAME, jobId: null,
+      parentId: null, trigger: null, success: null, warning: null, error: null, sql: '', allow: true, parentMustBeNewer: false
+    }))
+  } }))
+  await page.getByRole('button', { name: 'Edit dependencies', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Drag & drop', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.dependency-canvas .react-flow__node-workflow')).toHaveCount(6)
+})
 async function expectCentered(page, id) {
   await expect.poll(async () => {
     const card = await node(page, id).boundingBox()

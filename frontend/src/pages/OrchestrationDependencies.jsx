@@ -7,7 +7,8 @@ import StatusBadge from '../components/StatusBadge.jsx'
 import HierarchyToggle from '../components/HierarchyToggle.jsx'
 import SortableHeader from '../components/SortableHeader.jsx'
 import { sortTableRows, dateSortValue } from '../utils/tableSorting.js'
-import { addWorkflowParent, createRunPreview, evaluateDependency, parentOptions, removeWorkflowParent, validateConfiguration } from '../utils/orchestrationDependencies.js'
+import DependencyCanvas from '../components/DependencyCanvas.jsx'
+import { addWorkflowParent, createRunPreview, evaluateDependency, parentOptions, removeWorkflowParent, validateConfiguration, workflowParentIssue } from '../utils/orchestrationDependencies.js'
 import './OrchestrationMonitor.css'
 import './OrchestrationDependencies.css'
 
@@ -50,16 +51,21 @@ function RuleSelect({ row, field, rows, onUpdate }) {
   return <select className={row[field] === true ? 'od-accept' : row[field] === false ? 'od-reject' : ''} aria-label={`${objectLabel(row, rows)} ${field} rule`} value={row[field] === null ? '' : String(row[field])} onChange={event => onUpdate(row.id, field, event.target.value === '' ? null : event.target.value === 'true')}><option value="">Ignore</option><option value="true">Accept</option><option value="false">Reject</option></select>
 }
 
-function ParentDialog({ trial, workflow, rows, onClose, onAdd }) {
-  const hasParent = rows.some(row => row.workflowId === workflow.workflowId && row.parentId)
-  const options = parentOptions(workflow, rows).filter(parent => !rows.some(row => row.workflowId === workflow.workflowId && row.parentId === parent.id))
-  const [draft, setDraft] = useState({ ...workflow, parentId: '', trigger: 'DEP', success: true, warning: false, error: false,
+function ParentDialog({ trial, workflow, rows, parentId = '', rule = null, preventInvalidLinks = false, onClose, onAdd, onRemove }) {
+  const hasParent = rows.some(row => row.id !== rule?.id && row.workflowId === workflow.workflowId && row.parentId)
+  const options = parentOptions(workflow, rows).filter(parent => !rows.some(row => row.id !== rule?.id && row.workflowId === workflow.workflowId && row.parentId === parent.id))
+  const [draft, setDraft] = useState(rule || { ...workflow, parentId, trigger: 'DEP', success: true, warning: false, error: false,
     parentMustBeNewer: true, sql: hasParent ? '' : workflow.sql, allow: hasParent ? true : workflow.allow })
   const update = (_id, field, value) => setDraft(current => ({ ...current, [field]: value }))
-  return <Dialog title={`Add parent · ${workflow.name}`} onClose={onClose}>
-    <form onSubmit={event => { event.preventDefault(); if (options.some(parent => parent.id === draft.parentId)) onAdd({ ...draft, sql: draft.sql.trim() }) }}>
-      <p className="od-help">{hasParent ? 'Every parent must pass its conditions. Adding another parent uses DEP for every parent rule.' : 'Choose the parent workflow and the conditions that allow this workflow to run.'}</p>
-      <label htmlFor="od-parent-workflow">Parent workflow</label><select id="od-parent-workflow" required value={draft.parentId} onChange={event => update(draft.id, 'parentId', event.target.value)}><option value="">Choose a parent…</option>{options.map(parent => <option key={parent.id} value={parent.id}>{parent.name}</option>)}</select>
+  const issue = preventInvalidLinks && draft.parentId ? workflowParentIssue(rows, workflow.workflowId, draft.parentId, rule?.id) : ''
+  const parent = rows.find(row => row.id === draft.parentId)
+  const otherParents = rows.filter(row => row.id !== rule?.id && row.workflowId === workflow.workflowId && row.parentId)
+  return <Dialog title={`${rule ? 'Parent rules' : 'Add parent'} · ${workflow.name}`} onClose={onClose}>
+    <form onSubmit={event => { event.preventDefault(); if (!issue && options.some(parent => parent.id === draft.parentId)) onAdd({ ...draft, sql: draft.sql.trim() }) }}>
+      {parent && <div className="od-relationship"><span>Parent</span><strong>{parent.name}</strong><span>→ Child</span><strong>{workflow.name}</strong></div>}
+      <p className="od-help">{hasParent ? 'Every parent must pass its conditions. Multiple parents use DEP for every parent rule.' : 'Choose the parent workflow and the conditions that allow this workflow to run.'}</p>
+      {preventInvalidLinks && otherParents.length > 0 && <div className="od-help">Other parent requirements for {workflow.name}:<ul className="od-parent-summary">{otherParents.map(row => <li key={row.id}>{rows.find(parent => parent.id === row.parentId)?.name}: {outcomeFields.map(field => `${field} ${row[field] === null ? 'ignored' : row[field] ? 'accepted' : 'rejected'}`).join(', ')}{row.parentMustBeNewer ? ' · Newer parent required' : ''}{row.sql ? ' · SQL condition' : ''}{!row.allow ? ' · Skip' : ''}</li>)}</ul></div>}
+      <label htmlFor="od-parent-workflow">Parent workflow</label><select id="od-parent-workflow" required disabled={Boolean(rule)} value={draft.parentId} onChange={event => update(draft.id, 'parentId', event.target.value)}><option value="">Choose a parent…</option>{options.map(parent => <option key={parent.id} value={parent.id}>{parent.name}</option>)}</select>
       <label htmlFor="od-parent-trigger">Trigger</label><select id="od-parent-trigger" value={draft.trigger || ''} disabled={trial || hasParent} onChange={event => update(draft.id, 'trigger', event.target.value || null)}><option value="DEP">DEP</option><option value="RUNNER">RUNNER · 30s</option><option value="">External (NULL)</option></select>
       <div className="od-rule-fields">{outcomeFields.map(field => <label key={field}>{field[0].toUpperCase() + field.slice(1)}<RuleSelect row={draft} field={field} rows={rows} onUpdate={update} /></label>)}</div>
       <p className="od-help">Accept allows that parent outcome. Reject blocks it. Ignore applies no restriction.</p>
@@ -67,7 +73,9 @@ function ParentDialog({ trial, workflow, rows, onClose, onAdd }) {
       <label>SQL condition<textarea rows={4} disabled={trial} value={draft.sql} onChange={event => update(draft.id, 'sql', event.target.value)} placeholder="Optional · SELECT TRUE" spellCheck={false} /></label>
       <p className="od-help">Optional SQL is checked after the parent rules pass and must return one Boolean value.</p>
       <label htmlFor="od-parent-allow">Allow</label><select id="od-parent-allow" value={String(draft.allow)} onChange={event => update(draft.id, 'allow', event.target.value === 'true')}><option value="true">TRUE · Go</option><option value="false">FALSE · Skip</option></select>
-      <div className="od-dialog-actions"><button className="button" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={!draft.parentId}>Add parent</button></div>
+      {issue && <p className="od-form-error" role="alert">{issue}</p>}
+      <p className="od-help">These rules apply to this parent → child connection. Save changes on the page to apply your draft.</p>
+      <div className="od-dialog-actions">{rule && <button className="od-remove" type="button" onClick={onRemove}>Remove parent</button>}<button className="button" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={!draft.parentId || Boolean(issue)}>{rule ? 'Apply rules' : 'Add parent'}</button></div>
     </form>
   </Dialog>
 }
@@ -136,7 +144,7 @@ function RunPreview({ rows, runs, setRuns, sqlResults, setSqlResults }) {
   </div>
 }
 
-export default function OrchestrationDependencies({ onNavigate, workflowName = '', returnContext = null }) {
+export default function OrchestrationDependencies({ onNavigate, workflowName = '', returnContext = null, initialView = 'configuration' }) {
   const selection = useConfigurationSource()
   const { source, trial } = selection
   const configurationApiClient = configurationApi(source)
@@ -148,7 +156,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState(workflowName)
-  const [view, setView] = useState('configuration')
+  const [view, setView] = useState(initialView)
   const [sort, setSort] = useState({ key: 'name', direction: 'asc' })
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
@@ -222,13 +230,13 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     finally { setSaving(false) }
   }
   return <section className="page od-page">
-    <PageHeader breadcrumb="Workflow / Dependencies" title="Dependency configuration" subtitle="Add parent workflows and maintain the conditions that allow execution." actions={<div className="od-actions">{returnContext && <button className="button" type="button" disabled={saving || dirty} onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}<button className="button" type="button" disabled={loading || saving || dirty} onClick={load}>↻ Refresh</button><button className="button primary" type="button" disabled={loading || saving || !dirty || errors.length > 0} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>} />
+    <PageHeader breadcrumb="Workflow / Dependencies" title="Dependency configuration" subtitle="Add parent workflows and maintain the conditions that allow execution." actions={<div className="od-actions">{returnContext && <button className="button" type="button" disabled={saving || dirty} onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}<button className="button" type="button" disabled={loading || saving || dirty || !!dialog} onClick={load}>↻ Refresh</button><button className="button primary" type="button" disabled={loading || saving || !!dialog || !dirty || errors.length > 0} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>} />
     <ConfigurationSource selection={selection} disabled={loading || saving || dirty || !!dialog} revision={revision} revisions={catalog?.revisions} />
     {error && <div className="alert error" role="alert">{error}</div>}
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
     {catalog && <>
       <div className="od-notice"><strong>{catalog.source}</strong><span>Workflow dependency rules · Changes apply when saved</span></div>
-      <div className="od-topline"><div className="od-tabs" role="group" aria-label="Dependency view"><button type="button" aria-pressed={view === 'configuration'} className={view === 'configuration' ? 'active' : ''} onClick={() => setView('configuration')}>Configuration</button><button type="button" aria-pressed={view === 'preview'} className={view === 'preview' ? 'active' : ''} onClick={() => setView('preview')}>Run preview</button></div><span>{new Set(workflows.map(row => row.workflowId)).size} workflows · <strong>{dirty ? 'Unsaved changes' : 'No unsaved changes'}</strong></span></div>
+      <div className="od-topline"><div className="od-tabs" role="group" aria-label="Dependency view"><button type="button" aria-pressed={view === 'configuration'} className={view === 'configuration' ? 'active' : ''} onClick={() => setView('configuration')}>Configuration</button><button type="button" aria-pressed={view === 'canvas'} className={view === 'canvas' ? 'active' : ''} onClick={() => setView('canvas')}>Drag &amp; drop</button><button type="button" aria-pressed={view === 'preview'} className={view === 'preview' ? 'active' : ''} onClick={() => setView('preview')}>Run preview</button></div><span>{new Set(workflows.map(row => row.workflowId)).size} workflows · <strong>{dirty ? 'Unsaved changes' : 'No unsaved changes'}</strong></span></div>
       {message && <div className="od-message" role="status">{message}</div>}
       {errors.length > 0 && <div className="od-errors" role="alert"><strong>Configuration needs attention</strong><ul>{errors.map((item, index) => <li key={index}>{item.message}</li>)}</ul></div>}
       <fieldset className="od-editor" disabled={saving || loading}>
@@ -239,10 +247,13 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
         <ConfigurationGrid trial={trial} sort={sort} onSort={setSort} groups={visible} allRows={workflows} errors={errors} expanded={expanded} onToggle={toggle} onUpdate={update} onSql={row => setDialog({ type: 'sql', row })} onAdd={workflow => setDialog({ type: 'parent', workflow })} onRemove={id => { setRows(current => removeWorkflowParent(current, id)); setMessage('Parent removed from draft. Save changes to apply.') }} />
         {!visible.length && <div className="soft-empty">No workflows match your search.</div>}
         <div className="od-bottom"><p className="od-help">Dependencies on this page apply between workflows. Manage jobs and their order on the Workflow page.</p><button className="button" type="button" disabled={!dirty} onClick={() => { setRows(structuredClone(saved)); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button></div>
+      </> : view === 'canvas' ? <>
+        <DependencyCanvas rows={rows} definitions={catalog.workflows} disabled={saving || loading || Boolean(dialog)} onAdd={(workflow, parentId = '') => setDialog({ type: 'parent', workflow, parentId })} onEdit={rule => setDialog({ type: 'parent', workflow: workflows.find(row => row.id === rule.workflowId), rule })} />
+        <div className="od-bottom"><p className="od-help">Workflow rules share the same draft as Configuration. Jobs and their order are managed on the Workflow page.</p><button className="button" type="button" disabled={!dirty} onClick={() => { setRows(structuredClone(saved)); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button></div>
       </> : dirty || errors.length ? <div className="od-preview-placeholder"><h2>Save your configuration to preview it</h2><p>Resolve any errors and save. The preview uses saved rules and separate simulated run records.</p><button className="button" type="button" onClick={() => setView('configuration')}>Back to configuration</button></div> : <RunPreview rows={savedWorkflows} runs={runs} setRuns={setRuns} sqlResults={sqlResults} setSqlResults={setSqlResults} />}
       </fieldset>
     </>}
-    {dialog?.type === 'parent' && <ParentDialog trial={trial} workflow={dialog.workflow} rows={workflows} onClose={() => setDialog(null)} onAdd={values => { setRows(current => addWorkflowParent(current, dialog.workflow.workflowId, values)); setExpanded(current => new Set([...current, dialog.workflow.workflowId])); setMessage('Parent added to draft. Save changes to apply.'); setDialog(null) }} />}
+    {dialog?.type === 'parent' && <ParentDialog trial={trial} workflow={dialog.workflow} rows={workflows} parentId={dialog.parentId} rule={dialog.rule} preventInvalidLinks={view === 'canvas'} onClose={() => setDialog(null)} onRemove={() => { setRows(current => removeWorkflowParent(current, dialog.rule.id)); setMessage('Parent removed from draft. Save changes to apply.'); setDialog(null) }} onAdd={values => { setRows(current => dialog.rule ? current.map(row => row.id === dialog.rule.id ? values : row) : addWorkflowParent(current, dialog.workflow.workflowId, values)); setExpanded(current => new Set([...current, dialog.workflow.workflowId])); setMessage(`Parent ${dialog.rule ? 'rules updated in' : 'added to'} draft. Save changes to apply.`); setDialog(null) }} />}
     {dialog?.type === 'sql' && <SqlDialog row={dialog.row} rows={rows} onClose={() => setDialog(null)} onSave={sql => { update(dialog.row.id, 'sql', sql); setDialog(null) }} />}
   </section>
 }

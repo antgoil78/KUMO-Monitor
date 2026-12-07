@@ -1,4 +1,5 @@
 .workflow-flow-page { padding-bottom: 40px; }
+.workflow-flow-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .workflow-flow-filters { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .workflow-flow-filters .search-input { flex: 1; min-width: 220px; }
 .workflow-flow-toolbar { flex-wrap: wrap; }

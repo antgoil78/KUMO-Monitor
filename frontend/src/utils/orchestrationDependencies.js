@@ -17,6 +17,24 @@ export function parentOptions(row, rows) {
     : !parent.jobId && parent.workflowId !== row.workflowId))
 }
 
+// A child cannot depend on itself or on any of its descendants.
+export function workflowParentIssue(rows, childId, parentId, ruleId = null) {
+  const workflows = rows.filter(row => !row.jobId)
+  const exists = id => workflows.some(row => row.id === id && row.workflowId === id)
+  if (!exists(childId) || !exists(parentId)) return 'Choose a parent workflow.'
+  if (childId === parentId) return 'A workflow cannot be its own parent.'
+  if (workflows.some(row => row.id !== ruleId && row.workflowId === childId && row.parentId === parentId)) return 'This parent dependency already exists.'
+  const pending = [parentId], visited = new Set()
+  while (pending.length) {
+    const current = pending.pop()
+    if (current === childId) return 'This dependency would create a cycle.'
+    if (visited.has(current)) continue
+    visited.add(current)
+    pending.push(...workflows.filter(row => row.id !== ruleId && row.workflowId === current && row.parentId).map(row => row.parentId))
+  }
+  return ''
+}
+
 export function addWorkflowParent(rows, workflowId, values) {
   const header = rows.find(row => row.id === workflowId && !row.jobId)
   const hasParent = rows.some(row => !row.jobId && row.workflowId === workflowId && row.parentId)
