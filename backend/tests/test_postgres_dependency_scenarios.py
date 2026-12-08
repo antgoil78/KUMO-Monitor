@@ -521,7 +521,7 @@ class DependencyScenarioTests(unittest.TestCase):
         configuration = CatalogConfiguration(self.store)
         data = configuration.read()
         row = next(r for r in data['rows'] if not r['jobId'] and r['workflowId'] == self.ids['WF2'])
-        row.update(parentId=None, trigger=None, success=None, warning=None, error=None, parentMustBeNewer=False)
+        row.update(parentId=None, trigger=None, condition=None, success=None, warning=None, error=None, parentMustBeNewer=False)
         configuration.dependencies(dict(revision=data['revision'], rows=data['rows']), 'REMOVE EDGE')
         other = self.start('WF2'); self.drain()
         self.assertIsNotNone(self.node(other, 'WF2')['run_id'])

@@ -38,6 +38,7 @@ async function setup(page) {
       if (state.rejectMonitor) return route.fulfill({ status: 503, json: { error: 'Database disconnected' } })
       body = { ok: true, rows: state.rows, submissions: [], worker: { state: state.worker }, runsEnabled: true, configurationRevision: state.revision, generatedAt: new Date().toISOString() }
     }
+    if (path === prefix + '/configuration/layout') body = { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
     if (path === prefix + '/graphs/graph/plan') {
       if (state.rejectPlan) return route.fulfill({ status: 503, json: { error: 'Plan temporarily unavailable' } })
       const root = url.searchParams.get('workflowId'), selected = new Set([root]), pending = url.searchParams.get('includeChildren') === 'false' ? [] : [root]
@@ -74,7 +75,7 @@ test('Edit dependencies opens the drag and drop canvas from DAG View', async ({ 
     }))
   } }))
   await page.getByRole('button', { name: 'Edit dependencies', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Drag & drop', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Dependency configuration', exact: true })).toBeVisible()
   await expect(page.locator('.dependency-canvas .react-flow__node-workflow')).toHaveCount(6)
 })
 async function expectCentered(page, id) {

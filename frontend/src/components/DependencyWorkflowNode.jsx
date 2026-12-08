@@ -1,0 +1,47 @@
+import { Handle, Position } from '@xyflow/react'
+import { dependencyTileWidth } from '../utils/dependencyWorkflow.js'
+
+function WorkflowSymbol() {
+  return <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="11" y="3" width="10" height="8" rx="2" /><path d="M16 11v6M7 22v-5h18v5" /><rect x="2" y="22" width="10" height="7" rx="2" /><rect x="20" y="22" width="10" height="7" rx="2" /></svg>
+}
+
+function RunIndicator({ status }) {
+  if (status.tone === 'neutral') return null
+  return <span className={`dependency-run-indicator is-${status.tone}`} role="img" aria-label={status.label} title={status.label}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {status.tone === 'running' ? <circle className="dependency-run-spinner" cx="12" cy="12" r="8" strokeDasharray="36 15" />
+        : status.tone === 'success' ? <path d="m6 12 4 4 8-8" />
+          : status.tone === 'failed' ? <path d="m7 7 10 10M17 7 7 17" />
+            : status.tone === 'waiting' ? <><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></>
+              : <><path d="M12 6v8" /><circle cx="12" cy="18" r=".8" fill="currentColor" stroke="none" /></>}
+    </svg>
+  </span>
+}
+
+export default function DependencyWorkflowNode({ data }) {
+  const kinds = data.technologies.length ? data.technologies : ['WORKFLOW']
+  function keyboardConnect(event) {
+    if (!data.disabled && ['Enter', ' '].includes(event.key)) {
+      event.preventDefault(); event.stopPropagation(); event.currentTarget.click()
+    }
+  }
+  return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}`} title={`${data.label}\n${data.status.label}`}>
+    <div className={`dependency-workflow-tile workflow-flow-group-icon${kinds.length > 1 ? ' is-mixed' : ''}`} style={{ width: dependencyTileWidth(data.technologies) }}>
+      {data.inputs.map(input => <Handle key={input.port} id={`in-${input.port}`} type="target" position={Position.Left}
+        className="workflow-flow-handle visible dependency-port dependency-port-input" style={{ top: '50%', background: input.color }}
+        isConnectable={!data.disabled} isConnectableStart={false} title={`Dependency input for ${data.label}`} aria-label={`Dependency input for ${data.label}`}
+        role="button" tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
+      <div className="dependency-workflow-symbols">
+        {kinds.map(kind => kind === 'WORKFLOW' ? <span className="dependency-workflow-symbol" key={kind} role="img" aria-label="Workflow"><WorkflowSymbol /></span>
+          : <img className="dependency-workflow-symbol" key={kind} src={`/brand/${kind === 'DBT' ? 'dbt' : 'snowflake'}.svg`} alt={kind === 'DBT' ? 'DBT' : 'Snowflake'} draggable="false" />)}
+      </div>
+      {data.outputs.map((output, index) => <Handle key={output.port} id={`out-${output.port}`} type="source" position={Position.Right}
+        className={`workflow-flow-handle visible dependency-port dependency-port-${output.port}`} style={{ top: `${25 + index * 25}%`, background: output.color }}
+        isConnectable={!data.disabled} isConnectableStart={!data.disabled} isConnectableEnd={false}
+        title={`${output.label} output for ${data.label}`} aria-label={`${output.label} output for ${data.label}`}
+        role="button" tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
+      <RunIndicator status={data.status} />
+    </div>
+    <strong className="dependency-workflow-name" title={data.label}>{data.label}</strong>
+  </div>
+}

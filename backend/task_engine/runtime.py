@@ -24,7 +24,7 @@ def readiness(store):
         for name, table in [('worker', 'dependency_workers'), ('scheduler', 'scheduler_workers')]:
             row = conn.execute(f'SELECT EXTRACT(EPOCH FROM clock_timestamp()-last_seen) AS age FROM kumo_task_engine.{table} ORDER BY last_seen DESC LIMIT 1').fetchone()
             workers[name] = bool(row and row['age'] <= 30)
-    checks = dict(database=True, schema=bool(version and version >= 9), configuration=bool(master), **workers)
+    checks = dict(database=True, schema=bool(version and version >= 11), configuration=bool(master), **workers)
     return dict(ok=all(checks.values()), source='POSTGRES', checks=checks)
 
 

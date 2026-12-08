@@ -1749,6 +1749,23 @@ def orchestration_catalog():
         return _json_error(exc, 500)
 
 
+@app.route('/api/orchestration/configuration/layout', methods=['GET', 'PUT'])
+def orchestration_configuration_layout():
+    import dependency_layout
+    if config.USE_MOCK or not sf.is_configured():
+        return _json_error('Connect to Snowflake to save the shared layout.', 503)
+    try:
+        with sf.connection_scope(force_service=True):
+            result = dependency_layout.read_snowflake() if request.method == 'GET' else dependency_layout.save_snowflake(request.get_json(silent=True))
+        return jsonify(result)
+    except dependency_layout.LayoutConflict as exc:
+        return _json_error(exc, 409)
+    except ValueError as exc:
+        return _json_error(exc, 400)
+    except Exception as exc:
+        return _json_error(exc, 500)
+
+
 @app.route("/api/orchestration/configuration", methods=["GET", "PUT"])
 def orchestration_configuration():
     if config.USE_MOCK or not sf.is_configured():

@@ -29,6 +29,7 @@ async function setup(page, target = 'orchestrationWorkflow') {
     let body = { ok: true }, createdWorkflowId = null
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, legacyEngineRetired: true }
     if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === `${prefix}/layout` || path === '/api/orchestration/configuration/layout') return route.fulfill({ json: { ok: true, revision: 0, layout: { positions: {}, notes: [] } } })
     if (path.startsWith(prefix)) {
       if (state.fail) return route.fulfill({ status: 503, json: { error: 'Prototype database unavailable' } })
       if (req.method() !== 'GET') {
@@ -92,12 +93,15 @@ async function setup(page, target = 'orchestrationWorkflow') {
     return route.fulfill({ json: body })
   })
   await page.goto(`/?page=${target}`)
-  if (!state.fail) await expect(page.getByLabel('Configuration source', { exact: true })).toHaveValue('POSTGRES')
+  if (!state.fail) {
+    if (target === 'orchestrationDependencies') await expect(page.locator('.dependency-canvas')).toBeVisible()
+    else await expect(page.getByLabel('Configuration source', { exact: true })).toHaveValue('POSTGRES')
+  }
   return state
 }
 
 function expectPostgresOnly(state) {
-  expect(state.requests.filter(path => path.startsWith('/api/orchestration/') && !path.startsWith(prefix))).toEqual([])
+  expect(state.requests.filter(path => path.startsWith('/api/orchestration/') && !path.startsWith(prefix) && path !== '/api/orchestration/task-engine/monitor')).toEqual([])
   expect(state.mutations.every(m => m.payload.revision >= 1)).toBe(true)
   expect(state.errors).toEqual([])
 }
@@ -271,17 +275,20 @@ test('top-level Job creates an unassigned job and a conflict retains the form', 
 test('dependency editor preserves jobs and independently saves parent freshness and outcome rules', async ({ page }) => {
   const state = await setup(page, 'orchestrationDependencies')
   const assignments = structuredClone(state.data.rows.filter(row => row.jobId))
-  await page.getByRole('button', { name: 'Expand all', exact: true }).click()
-  await page.getByLabel('WF4 parent must be newer · WF2', { exact: true }).uncheck()
-  await page.getByLabel('WF2 error rule', { exact: true }).selectOption('true')
-  await expect(page.getByLabel('WF2 trigger', { exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Edit SQL for WF2 parent WF1', exact: true })).toBeDisabled()
-  await expect(page.getByLabel('Configuration source', { exact: true })).toBeDisabled()
+  await page.locator('.react-flow__edge[data-id="WF4"]').focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog').getByRole('checkbox').uncheck()
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
+  await page.locator('.react-flow__edge[data-id="WF2"]').focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog').getByLabel('WF2 condition', { exact: true }).selectOption('OnErrorOrWarning')
+  await expect(page.getByRole('dialog').getByLabel('SQL condition', { exact: true })).toBeDisabled()
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
   await page.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(page.locator('.od-message')).toContainText('saved to PostgreSQL')
   const payload = state.mutations[0].payload
   expect(payload.rows.find(row => row.id === 'WF4').parentMustBeNewer).toBe(false)
-  expect(payload.rows.find(row => row.id === 'WF2').error).toBe(true)
+  expect(payload.rows.find(row => row.id === 'WF2')).toMatchObject({ success: false, warning: true, error: true })
   expect(payload.rows.filter(row => row.jobId)).toEqual(assignments)
   expectPostgresOnly(state)
 })
@@ -310,7 +317,7 @@ test('PostgreSQL failure keeps the selected store and never falls back to Snowfl
   state.fail = true
   await page.getByRole('button', { name: 'Refresh', exact: false }).click()
   await expect(page.getByRole('alert')).toContainText('Prototype database unavailable')
-  await expect(page.getByLabel('Configuration source', { exact: true })).toHaveValue('POSTGRES')
+  await expect(page.locator('.dependency-canvas')).toBeVisible()
   expectPostgresOnly(state)
 })
 
@@ -319,8 +326,8 @@ test('hidden source selector retains stored routing across reload', async ({ pag
   await expect(page.getByLabel('Configuration source', { exact: true })).toBeHidden()
   await page.evaluate(() => window.sessionStorage.setItem('kumoConfigurationSource', 'SNOWFLAKE'))
   await page.reload()
-  await expect(page.getByLabel('Configuration source', { exact: true })).toHaveValue('SNOWFLAKE')
-  await expect(page.locator('.od-notice')).toContainText('Snowflake existing catalog')
+  await expect(page.locator('.dependency-canvas')).toBeVisible()
+  expect(state.requests).toContain('/api/orchestration/configuration')
   expect(state.mutations).toEqual([])
   expect(state.errors).toEqual([])
 })

@@ -11,6 +11,7 @@ from collections import defaultdict
 
 import config
 import snowflake_client as sf
+from dependency_conditions import condition_from_flags, normalize_condition
 
 
 class ConfigurationConflict(ValueError):
@@ -116,12 +117,15 @@ def configuration_rows(catalog):
 
 
 def _row(row_id, workflow_id, name, job_id, parent_id, record, issue=''):
-    return dict(id=row_id, workflowId=workflow_id, name=name, jobId=job_id,
+    row = dict(id=row_id, workflowId=workflow_id, name=name, jobId=job_id,
                 parentId=parent_id, trigger=record.get('TRIGGER_TYPE') if not job_id else 'DEP',
                 success=record.get('SUCCESS'), warning=record.get('WARNING'), error=record.get('ERROR'),
                 parentMustBeNewer=record.get('PARENT_MUST_BE_NEWER', False),
                 sql=record.get('SQL_CONDITION') or '', allow=True if record.get('ALLOW') is None else record['ALLOW'],
                 enabled=record.get('IS_ENABLED', True), issue=issue)
+    if not job_id and parent_id:
+        row['condition'] = condition_from_flags(row)
+    return row
 
 
 def payload(catalog=None):
@@ -142,6 +146,7 @@ def validate_rows(rows, catalog):
     existing = {row['id']: row for row in configuration_rows(catalog)}
     for supplied in rows:
         row = {key: supplied.get(key) for key in ('id', 'workflowId', 'jobId', 'parentId', 'trigger', 'success', 'warning', 'error', 'sql', 'allow')}
+        row.update(normalize_condition(supplied))
         row['parentMustBeNewer'] = supplied.get('parentMustBeNewer', existing.get(row['id'], {}).get('parentMustBeNewer', False))
         if any(value is not None and not isinstance(value, str) for key, value in row.items()
                if key in ('id', 'workflowId', 'jobId', 'parentId', 'trigger', 'sql')):

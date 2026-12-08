@@ -101,7 +101,7 @@ class ConfigurationTests(unittest.TestCase):
         rows = model.configuration_rows(self.catalog)
         extra = dict(next(row for row in rows if row['id'] == 'w2'),
                      id=str(model.uuid.uuid4()), parentId='w3', success=True,
-                     warning=None, error=False, sql='SELECT TRUE', parentMustBeNewer=True)
+                     warning=None, error=False, condition='OnSuccessOrWarning', sql='SELECT TRUE', parentMustBeNewer=True)
         rows.append(extra)
         with patch.object(model, 'read_catalog', return_value=self.catalog), patch.object(model.sf, 'execute_service') as execute:
             model.save(rows, model.revision(self.catalog))

@@ -347,7 +347,7 @@ class Monitor:
                     canRun=not job_unavailable,runUnavailable=job_unavailable,hasSqlCondition=bool(job.get('SQL_CONDITION'))))
             for job in execution['jobs']:
                 if not any(j['JOB_ID']==job['jobId'] for j in jobs):jobs.append(dict(JOB_ID=job['jobId'],JOB_NAME=job['name'],JOB_TYPE=job['type'],JOB_LAYER=job['layer'],JOB_IS_ENABLED=False,run=job,lastRun=job,lastResult=job_results.get((identity,job['jobId']),no_result()),progress=None,runOnly=True))
-            counts={s:sum(j['status']==s for j in execution['jobs']) for s in ('SUCCESS','FAILED','SKIPPED','CANCELLED')};completed=sum(counts.values());total=len(execution['jobs'])
+            counts={s:sum(j['status']==s for j in execution['jobs']) for s in ('SUCCESS','WARNING','FAILED','SKIPPED','CANCELLED')};completed=sum(counts.values());total=len(execution['jobs'])
             schedule=next((s for s in schedules if s['plan'].get('workflowId')==identity),None)
             schedule_fields=dict(IS_SCHEDULE_ENABLED=bool(schedule and schedule['enabled']),SCHEDULE=schedule['cron'] if schedule else wf.get('SCHEDULE'),SCHEDULE_TIMEZONE=schedule['timezone'] if schedule else wf.get('SCHEDULE_TIMEZONE'))
             own=[n for n in active_nodes if n['node_key']==graph['definition']['workflowKeys'][identity]]
@@ -373,7 +373,7 @@ class Monitor:
                 canRunWithChildren=not scope['issues'],runWithChildrenUnavailable='; '.join(scope['issues']),
                 runScope=scope['workflows'],graphId=str(graph['id']),configurationRevision=graph['revision'],cascadeId=root.get('cascadeId'),
                 dispatch=root.get('dispatch'),canCancel=identity in active,cancelRequested=next((r['cancel_requested'] for r in records if r['workflow_id']==identity),False),
-                progress=dict(total=total,succeeded=counts['SUCCESS'],failed=counts['FAILED'],skipped=counts['SKIPPED'],cancelled=counts['CANCELLED'],completed=completed,percent=round(100*completed/total) if total else 0),
+                progress=dict(total=total,succeeded=counts['SUCCESS'],warnings=counts['WARNING'],failed=counts['FAILED'],skipped=counts['SKIPPED'],cancelled=counts['CANCELLED'],completed=completed,percent=round(100*completed/total) if total else 0),
                 queuedCount=queued_count,waitingCount=waiting_count,
                 scheduleAvailable=not scope['issues'],scheduleUnavailable='; '.join(scope['issues']),
                 scheduler=dict(state='STARTED' if schedule and schedule['enabled'] else 'SUSPENDED',nextRun=schedule['next_fire_at'] if schedule else None,

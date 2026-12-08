@@ -105,7 +105,7 @@ class CatalogDeletionTests(unittest.TestCase):
             if not row['jobId']:
                 if row['workflowId'] in seen: continue
                 seen.add(row['workflowId'])
-                row = dict(row, parentId=None, trigger=None, success=None, warning=None, error=None, parentMustBeNewer=False)
+                row = dict(row, parentId=None, trigger=None, condition=None, success=None, warning=None, error=None, parentMustBeNewer=False)
             rows.append(row)
         self.config.dependencies(dict(revision=1, rows=rows), 'UNLINKER')
         for workflow in list(self.config.read()['workflows']):
