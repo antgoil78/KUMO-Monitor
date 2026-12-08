@@ -47,6 +47,7 @@ export const test = base.extend({
       }
       if (path.endsWith('/log')) body = { ok: true, history: { RUN_ID: 'short-dbt', WORKFLOW_NAME: 'PYMT SDL', WORKFLOW_TYPE: 'DBT', STATUS: 'SUCCESS' }, jobExecutions: [], modelProgress: [], testProgress: [], runLog: [], warnings: {} }
       if (path === '/api/orchestration/configuration') body=configuration
+      if (path === '/api/orchestration/configuration/layout') body={ok:true,revision:0,layout:{positions:{},notes:[]}}
       if (path === '/api/orchestration/engine') body={ok:true,installed:true,runsEnabled:true,preparedWorkflows:1}
       if (path.endsWith('/dag-preview')) body={ok:true,nodes:[],edges:[],modelCount:2,testCount:1}
       if (path.endsWith('/dag')) body = { ok: true, kind: url.searchParams.get('jobId') ? 'models' : 'jobs', run: { RUN_ID: shortId, STATUS: 'SUCCESS' }, nodes: [], edges: [], errors: [], tests: [] }
