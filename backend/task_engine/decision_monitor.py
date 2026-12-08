@@ -31,7 +31,7 @@ class DecisionMonitor:
         size = page_size(args)
         state = str(args.get('status') or '').upper()
         search = str(args.get('search') or '').strip()
-        if state not in ACTIVE | {'', 'ACTIVE', 'SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED'}:
+        if state not in ACTIVE | {'', 'ACTIVE', 'SUCCESS', 'WARNING', 'FAILED', 'SKIPPED', 'CANCELLED'}:
             raise ValueError('Invalid plan status')
         if len(search) > 200:
             raise ValueError('Search must be at most 200 characters')
