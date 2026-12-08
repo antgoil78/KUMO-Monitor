@@ -110,8 +110,27 @@ test('cancel and discard restore saved rules; failed saves retain the draft and 
   dialog = await addParent(page, 'wf1')
   await confirmConnection(page)
   await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
-  const from = await page.locator('.react-flow__node[data-id="wf3"] [data-handleid="out-success"]').boundingBox()
-  const to = await page.locator('.react-flow__node[data-id="wf1"] [data-handleid="in-input"]').boundingBox()
+  const source = page.locator('.react-flow__node[data-id="wf3"] [data-handleid="out-success"]')
+  const target = page.locator('.react-flow__node[data-id="wf1"] [data-handleid="in-input"]')
+  // Arrange queues a fitView after updating the node positions. Wait for its
+  // render frames before collecting coordinates for the pointer gesture.
+  await page.locator('.dependency-canvas').evaluate(canvas => new Promise(resolve => {
+    let previous = '', stable = 0
+    function settled() {
+      const geometry = JSON.stringify([...canvas.querySelectorAll('.react-flow__handle')].map(element => {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        return [x, y, width, height]
+      }))
+      stable = geometry === previous ? stable + 1 : 0
+      previous = geometry
+      if (stable >= 3) resolve()
+      else requestAnimationFrame(settled)
+    }
+    requestAnimationFrame(settled)
+  }))
+  await source.hover()
+  const from = await source.boundingBox()
+  const to = await target.boundingBox()
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
   await page.mouse.down()
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
