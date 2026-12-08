@@ -60,7 +60,7 @@ function readPositions(storageKey) {
   } catch { return new Map() }
 }
 
-export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, feedback, onAdd, onEdit }, ref) {
+export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, workflowActions, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, feedback, onAdd, onEdit }, ref) {
   const [savedPositions] = useState(() => importLocal ? readPositions(storageKey) : new Map(Object.entries(initialLayout.positions)))
   const [savedNotes] = useState(() => importLocal ? readNotes(`${storageKey}:notes`) : initialLayout.notes.map(noteNode))
   const [query, setQuery] = useState(initialQuery)
@@ -125,7 +125,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     if (!viewMenu) return
     const element = viewOptions.current
     element.style.top = `${Math.max(8, Math.min(viewMenu.y, window.innerHeight - element.getBoundingClientRect().height - 8))}px`
-    element.querySelector('button')?.focus({ preventScroll: true })
+    element.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [viewMenu])
   useEffect(() => {
     if (!viewMenu) return undefined
@@ -177,6 +177,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     if (disabled) return
     setSearchOpen(false)
     const workflow = node ? workflows.find(row => row.workflowId === node.id) : null
+    if (workflow) setNodes(current => current.map(item => ({ ...item, selected: item.id === node.id })))
     setViewMenu({ workflow, note: node?.type === 'note' ? nodes.find(item => item.id === node.id) : null,
       x: event.clientX, y: event.clientY, trigger: event.target.closest('.react-flow__node') || searchInput.current })
   }
@@ -227,7 +228,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const input = { port: 'input', color: '#88a99c' }
     return { ...node, hidden: !matches.has(node.id), draggable: !disabled, zIndex: node.selected ? 12 : 11,
       data: { label: workflow.name, description: definition?.WORKFLOW_GROUP || 'Dependency configuration', tone: 'neutral',
-        technologies: technologies.get(node.id) || [], status: dependencyWorkflowStatus(liveRows?.get(node.id)),
+        technologies: technologies.get(node.id) || [], status: dependencyWorkflowStatus(liveRows?.get(node.id)), enabled: definition?.IS_ENABLED ?? liveRows?.get(node.id)?.IS_ENABLED,
         dependencyEditor: true, parentCount: rules.filter(row => row.workflowId === node.id).length,
         jobCount: rows.filter(row => row.jobId && row.workflowId === node.id).length,
         inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: Boolean(node.selected), disabled } }
@@ -312,6 +313,9 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       style={{ width: Math.min(252, window.innerWidth - 16), left: Math.max(8, Math.min(viewMenu.x, window.innerWidth - 260)), top: viewMenu.y, maxHeight: window.innerHeight - 16 }}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setViewMenu(null) }}>
       <div className="om-action-heading"><span>{viewMenu.note ? 'Note actions' : viewMenu.workflow ? 'Workflow actions' : 'Canvas actions'}</span><strong>{viewMenu.note?.data.text || viewMenu.workflow?.name || 'Dependency configuration'}</strong></div>
+      {viewMenu.workflow && <div className="om-action-section">{workflowActions?.(viewMenu.workflow).map(action => <button key={action.id} type="button" disabled={Boolean(action.reason)} title={action.reason || undefined} onClick={() => {
+        setViewMenu(null); viewMenu.trigger?.focus({ preventScroll: true }); action.onClick()
+      }}><ActionIcon name={action.icon} /><span>{action.label}</span></button>)}</div>}
       {viewMenu.note ? <div className="om-action-section"><button type="button" onClick={() => openNoteEditor(viewMenu.note)}><ActionIcon name="edit" /><span>Edit Note</span></button></div>
         : <div className="om-action-section"><button type="button" onClick={applyView}><ActionIcon name="dag" /><span>{viewMenu.workflow ? 'Show connected workflows' : 'Show all workflows'}</span></button></div>}
       <div className="om-action-section"><button type="button" onClick={() => openNoteEditor()}><ActionIcon name="edit" /><span>Add Note</span></button></div>

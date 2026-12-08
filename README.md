@@ -1080,6 +1080,16 @@ Existing browser layouts are offered as a draft only when no shared layout has
 been saved; save once to share them. Selection, search, zoom and focused groups
 remain personal to the current view.
 
+Right-click a workflow for **Run only this workflow**, **Run with downstream
+dependencies**, **Recover this workflow**, or **Enable/Disable workflow**.
+Run and Recover execute directly without opening a plan dialog. Failed-job
+recovery retains successful jobs; paused native execution uses the existing
+task recovery checks. Unsaved connection rules must be saved or discarded
+first, while Notes and position drafts can remain unsaved. Workflow state
+changes save immediately and preserve the canvas layout. Unavailable actions
+show their reason on hover. Running only one workflow and recovery require
+the PostgreSQL engine.
+
 The canvas uses a pale green line grid, white workflow tiles and translucent
 Notes. Assigned job definitions determine the symbols: DBT, Snowflake SQL, or
 both in a wider tile. Empty workflows and unknown job types use a workflow

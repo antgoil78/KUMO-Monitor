@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LoadingState from '../components/LoadingState.jsx'
-import { configurationApi } from '../api.js'
+import { api, configurationApi } from '../api.js'
 import { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import DependencyCanvas from '../components/DependencyCanvas.jsx'
 import Dialog from '../components/DependencyDialog.jsx'
 import useOrchestrationMonitor, { applySubmission } from '../utils/useOrchestrationMonitor.js'
+import { dependencyActions } from '../utils/dependencyActions.js'
 import { addWorkflowParent, dependencyCondition, dependencyConditions, dependencyRequestRows, removeWorkflowParent, validateConfiguration, workflowParentIssue } from '../utils/orchestrationDependencies.js'
 import './OrchestrationMonitor.css'
 import './OrchestrationDependencies.css'
@@ -56,6 +57,9 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const [revision, setRevision] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [acting, setActing] = useState(false)
+  const actionPending = useRef(false)
+  const runRequestIds = useRef(new Map())
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
@@ -123,7 +127,60 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     } catch (failure) { setError(`${rulesSaved ? 'Dependency rules were saved. The layout could not be saved: ' : ''}${failure.message}`) }
     finally { setSaving(false) }
   }
-  const busy = loading || saving || Boolean(dialog)
+  function actionReasons(workflow) {
+    return dependencyActions({ workflow, source, runsEnabled: live.data?.runsEnabled, busy: loading || saving || acting || Boolean(dialog),
+      rulesDirty, unavailable: live.loading || Boolean(live.error), revision, monitorRevision: live.data?.configurationRevision })
+  }
+  async function act(workflowId, action) {
+    if (actionPending.current) return
+    const workflow = liveRows.get(String(workflowId))
+    const reason = actionReasons(workflow)[action]
+    if (reason) { setError(reason); return }
+    actionPending.current = true; setActing(true); setError(''); setMessage('')
+    try {
+      if (action === 'state') {
+        const enabled = !workflow.IS_ENABLED
+        const result = trial
+          ? await configurationApiClient.updateOrchestrationWorkflow(workflow.WORKFLOW_ID, { revision, enabled })
+          : await api.setOrchestrationWorkflowState(workflow.WORKFLOW_ID, enabled, workflow.IS_ENABLED)
+        setMessage(result.warning || `${workflow.WORKFLOW_NAME} ${enabled ? 'enabled' : 'disabled'}.`)
+        accept(trial ? result : await configurationApiClient.orchestrationConfiguration())
+      } else if (action === 'recover') {
+        const recovery = workflow.run.recovery
+        if (recovery?.canRecover && recovery.runId) {
+          await api.recoverTaskPrototypeRun(recovery.runId)
+        } else {
+          const { cascadeId, nodeId } = workflow.run.recoveryPlan
+          // Keep the engine's optimistic recovery token without displaying a plan.
+          const plan = await api.jobRecoveryPlan(cascadeId, nodeId)
+          await api.recoverWorkflowJobs(cascadeId, nodeId, plan.previewToken)
+        }
+        setMessage(`${workflow.WORKFLOW_NAME} recovery queued.`)
+      } else {
+        const includeChildren = action === 'runDownstream', key = `${source}:${workflowId}:${action}`
+        // Retrying a failed/lost response must not create another execution.
+        const requestId = runRequestIds.current.get(key) || crypto.randomUUID()
+        runRequestIds.current.set(key, requestId)
+        const result = trial
+          ? await api.startTaskPrototypeGraph(workflow.graphId, { workflowId: workflow.WORKFLOW_ID, requestId, includeChildren })
+          : await api.runOrchestrationWorkflow(workflow.WORKFLOW_ID, { mode: 'WORKFLOW', jobId: null, requestId, fullRefresh: false })
+        runRequestIds.current.delete(key)
+        live.acceptSubmission({ ...result, workflowId: workflow.WORKFLOW_ID, requestId, mode: 'WORKFLOW', status: result.status || 'QUEUED', submittedAt: new Date().toISOString() })
+        setMessage(result.warning || `${workflow.WORKFLOW_NAME} queued${includeChildren ? ' with downstream dependencies' : ''}.`)
+      }
+    } catch (failure) { setError(failure.message) }
+    finally { actionPending.current = false; setActing(false); live.refresh() }
+  }
+  function workflowActions(row) {
+    const workflow = liveRows.get(String(row.workflowId)), reasons = actionReasons(workflow)
+    return [
+      { id: 'runOnly', label: 'Run only this workflow', icon: 'play' },
+      { id: 'runDownstream', label: 'Run with downstream dependencies', icon: 'dag' },
+      { id: 'recover', label: 'Recover this workflow', icon: 'history' },
+      { id: 'state', label: workflow?.IS_ENABLED === false ? 'Enable workflow' : 'Disable workflow', icon: workflow?.IS_ENABLED === false ? 'power' : 'pause' }
+    ].map(action => ({ ...action, reason: reasons[action.id], onClick: () => act(row.workflowId, action.id) }))
+  }
+  const busy = loading || saving || acting || Boolean(dialog)
   const feedback = <>
     {selection.error && <div className="alert error" role="alert">Could not determine the configuration source. <button className="button" type="button" onClick={selection.retry}>Retry now</button></div>}
     {error && <div className="alert error" role="alert">{error}</div>}
@@ -135,7 +192,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     <header className="od-heading"><h1>Dependency configuration</h1></header>
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
     {!catalog && feedback}
-    {catalog && layoutData && <DependencyCanvas ref={canvas} key={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} disabled={busy} initialQuery={workflowName} feedback={feedback}
+    {catalog && layoutData && <DependencyCanvas ref={canvas} key={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} disabled={busy} initialQuery={workflowName} feedback={feedback}
       historyAction={<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button>}
       actions={<>
         <button className="button primary" type="button" disabled={busy || !dirty || (rulesDirty && errors.length > 0)} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button>

@@ -15,10 +15,11 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
   const store = shared || pageStores.get(page) || { layouts: {} }
   pageStores.set(page, store)
   const state = { submissions: [], layoutSubmissions: [], errors: [], rejectSave: false, rejectLayoutSave: false,
-    monitorRows: options.monitorRows || [], monitorRequests: 0, rejectMonitor: false }
+    monitorRows: options.monitorRows || [], monitorRequests: 0, rejectMonitor: false, actions: [],
+    runsEnabled: options.runsEnabled, actionError: '', recoveryError: '', actionGate: null }
   const postgres = source === 'POSTGRES'
   const path = postgres ? '/api/orchestration/task-engine/configuration' : '/api/orchestration/configuration'
-  let configuration = { ok: true, source, rows: structuredClone(rows), workflows: options.workflows || [], jobs: options.jobs || [], revision: 'r0', revisions: [{ revision: 1, changed_by: 'Tester', changed_at: '2026-12-08T10:00:00Z' }] }
+  let configuration = { ok: true, source, rows: structuredClone(rows), workflows: options.workflows || [], jobs: options.jobs || [], revision: options.revision ?? 'r0', revisions: [{ revision: 1, changed_by: 'Tester', changed_at: '2026-12-08T10:00:00Z' }] }
   await page.addInitScript(() => { window.EventSource = class { addEventListener() {} close() {} } })
   page.on('pageerror', error => state.errors.push(error.message))
   await page.route('**/api/**', async route => {
@@ -29,7 +30,22 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
     if (pathname === (postgres ? '/api/orchestration/task-engine/monitor' : '/api/orchestration/monitor')) {
       state.monitorRequests++
       if (state.rejectMonitor) return route.fulfill({ status: 503, json: { error: 'Monitor unavailable' } })
-      body = { ok: true, rows: state.monitorRows, submissions: [] }
+      body = { ok: true, rows: state.monitorRows, submissions: [], runsEnabled: state.runsEnabled, configurationRevision: options.revision == null ? undefined : configuration.revision }
+    }
+    if (/\/graphs\/graph\/runs$|\/recover$|\/recovery-plan$|\/recover-jobs$|\/configuration\/workflows\/[^/]+$/.test(pathname)) {
+      const payload = request.postData() ? request.postDataJSON() : null
+      state.actions.push({ path: pathname, method: request.method(), payload })
+      if (state.actionGate) await state.actionGate
+      if (state.actionError) return route.fulfill({ status: 409, json: { error: state.actionError } })
+      if (pathname.endsWith('/recovery-plan')) body = { ok: true, previewToken: 'recovery-token' }
+      else if (pathname.endsWith('/recover-jobs') && state.recoveryError) return route.fulfill({ status: 409, json: { error: state.recoveryError } })
+      else if (request.method() === 'PATCH') {
+        const id = pathname.split('/').at(-1)
+        configuration = { ...configuration, revision: configuration.revision + 1,
+          workflows: configuration.workflows.map(row => row.WORKFLOW_ID === id ? { ...row, IS_ENABLED: payload.enabled } : row) }
+        state.monitorRows = state.monitorRows.map(row => row.WORKFLOW_ID === id ? { ...row, IS_ENABLED: payload.enabled, canRun: payload.enabled } : row)
+        body = configuration
+      } else body = { ok: true, cascadeId: 'accepted-plan' }
     }
     if (pathname === path) {
       if (request.method() === 'PUT') {
@@ -1006,3 +1022,210 @@ test('keyboard connection and cancelled or rejected lines preserve the draft and
   await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
   expect(state.errors).toEqual([])
 })
+
+async function actionFixture(page, overrides = {}) {
+  const workflow = { WORKFLOW_ID: 'child', WORKFLOW_NAME: 'Child', IS_ENABLED: true, source: 'POSTGRES', graphId: 'graph',
+    canRun: true, canRunWithChildren: true, run: { status: 'FAILED' }, lastResult: { status: 'FAILED' },
+    planning: { status: 'NO PLAN' }, jobs: [], requests: [], ...overrides }
+  return setup(page, 'POSTGRES', initialRows, null, { monitorRows: [workflow], runsEnabled: true, revision: 1,
+    workflows: [{ WORKFLOW_ID: 'child', IS_ENABLED: workflow.IS_ENABLED }] })
+}
+async function workflowMenu(page, id = 'child') {
+  await node(page, id).locator('.dependency-workflow-tile').click({ button: 'right' })
+  return page.getByRole('group', { name: `Actions for ${id === 'child' ? 'Child' : 'Parent A'}`, exact: true })
+}
+
+test('right-click runs either saved scope directly without a plan dialog or moving the canvas', async ({ page }) => {
+  const state = await actionFixture(page)
+  const before = await canvasState(page)
+  for (const [label, includeChildren] of [['Run only this workflow', false], ['Run with downstream dependencies', true]]) {
+    const menu = await workflowMenu(page)
+    await expect(menu.getByRole('button', { name: label, exact: true })).toBeEnabled()
+    await menu.getByRole('button', { name: label, exact: true }).click()
+    await expect(page.locator('.od-message')).toContainText('Child queued')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(state.actions.at(-1)).toMatchObject({ method: 'POST', path: '/api/orchestration/task-engine/graphs/graph/runs',
+      payload: { workflowId: 'child', includeChildren } })
+    expect(state.actions.at(-1).payload.requestId).toBeTruthy()
+    expect(await canvasState(page)).toEqual(before)
+    await expect.poll(() => state.monitorRequests).toBeGreaterThan(includeChildren ? 2 : 1)
+  }
+  expect(state.actions).toHaveLength(2)
+  expect(state.actions[0].payload.requestId).not.toBe(state.actions[1].payload.requestId)
+  expect(state.submissions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('right-click recovers failed jobs with the current token without showing the recovery plan', async ({ page }) => {
+  const state = await actionFixture(page, { run: { status: 'FAILED', recoveryPlan: { cascadeId: 'failed-plan', nodeId: 'failed-node' } } })
+  const before = await canvasState(page)
+  await (await workflowMenu(page)).getByRole('button', { name: 'Recover this workflow', exact: true }).click()
+  await expect(page.locator('.od-message')).toContainText('Child recovery queued')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(state.actions).toEqual([
+    { method: 'GET', path: '/api/orchestration/task-engine/cascades/failed-plan/nodes/failed-node/recovery-plan', payload: null },
+    { method: 'POST', path: '/api/orchestration/task-engine/cascades/failed-plan/nodes/failed-node/recover-jobs', payload: { previewToken: 'recovery-token' } }
+  ])
+  expect(await canvasState(page)).toEqual(before)
+  expect(state.errors).toEqual([])
+})
+
+test('right-click resumes native recovery while new runs are blocked', async ({ page }) => {
+  const state = await actionFixture(page, { canRun: false, runUnavailable: 'Task recovery paused',
+    run: { status: 'UNKNOWN', recovery: { runId: 'paused-run', canRecover: true } } })
+  const menu = await workflowMenu(page)
+  await expect(menu.getByRole('button', { name: 'Run only this workflow', exact: true })).toBeDisabled()
+  await menu.getByRole('button', { name: 'Recover this workflow', exact: true }).click()
+  await expect(page.locator('.od-message')).toContainText('recovery queued')
+  expect(state.actions).toEqual([{ method: 'POST', path: '/api/orchestration/task-engine/runs/paused-run/recover', payload: null }])
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('disable and enable apply immediately while keeping unsaved Notes and positions', async ({ page }) => {
+  const state = await actionFixture(page)
+  await addNote(page, 'Keep my layout draft')
+  await moveWorkflow(page, 'child', 25, 30)
+  const before = await canvasState(page)
+  for (const [label, enabled, revision] of [['Disable workflow', false, 1], ['Enable workflow', true, 2]]) {
+    const menu = await workflowMenu(page)
+    await menu.getByRole('button', { name: label, exact: true }).click()
+    await expect(page.locator('.od-message')).toContainText(`Child ${enabled ? 'enabled' : 'disabled'}`)
+    expect(state.actions.at(-1)).toEqual({ method: 'PATCH', path: '/api/orchestration/task-engine/configuration/workflows/child', payload: { revision, enabled } })
+    await expect(node(page, 'child').locator('.dependency-workflow.is-disabled')).toHaveCount(enabled ? 0 : 1)
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+    await expect(page.locator('.dependency-note-text')).toHaveText('Keep my layout draft')
+    expect(await canvasState(page)).toEqual(before)
+    await expect.poll(() => state.monitorRequests).toBeGreaterThan(revision)
+  }
+  expect(state.submissions).toEqual([])
+  expect(state.layoutSubmissions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('unsaved connection rules block execution and state changes without saving implicitly', async ({ page }) => {
+  const state = await actionFixture(page, { run: { status: 'FAILED', recoveryPlan: { cascadeId: 'failed-plan', nodeId: 'failed-node' } } })
+  await connect(page, 'child', 'a')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
+  const menu = await workflowMenu(page)
+  for (const label of ['Run only this workflow', 'Run with downstream dependencies', 'Recover this workflow', 'Disable workflow']) {
+    await expect(menu.getByRole('button', { name: label, exact: true })).toBeDisabled()
+    await expect(menu.getByRole('button', { name: label, exact: true })).toHaveAttribute('title', /Save or discard/)
+  }
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await expect((await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true })).toBeEnabled()
+  expect(state.actions).toEqual([])
+  expect(state.submissions).toEqual([])
+})
+
+test('direct action conflicts retain the graph and recovery errors never start a fresh run', async ({ page }) => {
+  const state = await actionFixture(page, { run: { status: 'FAILED', recoveryPlan: { cascadeId: 'failed-plan', nodeId: 'failed-node' } } })
+  const before = await canvasState(page)
+  state.actionError = 'Workflow is already running.'
+  await (await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Workflow is already running.')
+  state.actionError = ''; state.recoveryError = 'The recovery plan or configuration changed.'
+  await (await workflowMenu(page)).getByRole('button', { name: 'Recover this workflow', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('The recovery plan or configuration changed.')
+  expect(state.actions.filter(action => action.path.endsWith('/runs'))).toHaveLength(1)
+  expect(state.actions.filter(action => action.path.endsWith('/recover-jobs'))).toHaveLength(1)
+  expect(await canvasState(page)).toEqual(before)
+  expect(state.errors).toEqual([])
+})
+
+test('unavailable status and nonrecoverable workflows explain disabled direct actions', async ({ page }) => {
+  const state = await actionFixture(page)
+  await expect((await workflowMenu(page)).getByRole('button', { name: 'Recover this workflow', exact: true })).toHaveAttribute('title', /No recoverable execution/)
+  await page.keyboard.press('Escape')
+  state.rejectMonitor = true
+  await expect(page.getByRole('alert')).toContainText('Live run status could not be refreshed')
+  const menu = await workflowMenu(page)
+  for (const label of ['Run only this workflow', 'Run with downstream dependencies', 'Recover this workflow', 'Disable workflow']) {
+    await expect(menu.getByRole('button', { name: label, exact: true })).toBeDisabled()
+  }
+  expect(state.actions).toEqual([])
+})
+
+test('an immediate double activation submits only one execution request', async ({ page }) => {
+  const state = await actionFixture(page)
+  let release
+  state.actionGate = new Promise(resolve => { release = resolve })
+  await (await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true }).evaluate(button => { button.click(); button.click() })
+  await expect.poll(() => state.actions.length).toBe(1)
+  release()
+  await expect(page.locator('.od-message')).toContainText('Child queued')
+  expect(state.actions).toHaveLength(1)
+})
+
+test('retrying a direct run reuses its request ID until the server acknowledges it', async ({ page }) => {
+  const state = await actionFixture(page)
+  state.actionError = 'Response lost; refresh before retrying.'
+  await (await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Response lost')
+  const requestId = state.actions[0].payload.requestId
+  state.actionError = ''
+  await (await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true }).click()
+  await expect(page.locator('.od-message')).toContainText('Child queued')
+  expect(state.actions[1].payload.requestId).toBe(requestId)
+  await expect.poll(() => state.monitorRequests).toBeGreaterThan(2)
+  await (await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true }).click()
+  await expect.poll(() => state.actions.length).toBe(3)
+  expect(state.actions[2].payload.requestId).not.toBe(requestId)
+})
+
+for (const source of ['POSTGRES', 'SNOWFLAKE']) {
+  test(`Note editing retains focus, cursor and color through live refreshes in ${source}`, async ({ page }) => {
+    const execution = status => ({ WORKFLOW_ID: 'child', source, run: { status }, lastResult: { status }, jobs: [], requests: [],
+      planning: { status: status === 'RUNNING' ? 'RUNNING' : 'NO PLAN' } })
+    const state = await setup(page, source, initialRows, null, { monitorRows: [execution('SUCCESS')] })
+    async function refresh(status, badge) {
+      state.monitorRows = [execution(status)]
+      if (source === 'SNOWFLAKE') await page.evaluate(rows => window.dispatchEvent(new CustomEvent('kumo:realtime', {
+        detail: { type: 'orchestration_update', data: { ok: true, rows, submissions: [] } }
+      })), state.monitorRows)
+      await expect(node(page, 'child').getByRole('img', { name: badge, exact: true })).toBeVisible()
+    }
+    await (await canvasMenu(page)).getByRole('button', { name: 'Add Note', exact: true }).click()
+    const create = page.getByRole('dialog', { name: 'Add Note', exact: true })
+    const text = create.getByRole('textbox', { name: 'Note text', exact: true })
+    await expect(text).toBeFocused()
+    await page.keyboard.type('Sales workflows')
+    await refresh('RUNNING', 'Running')
+    await expect(text).toBeFocused()
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Daily loads')
+    const red = create.getByRole('radio', { name: 'Red', exact: true })
+    await red.check()
+    await refresh('SUCCESS', 'Successful run')
+    await expect(red).toBeFocused()
+    await expect(red).toBeChecked()
+    await text.focus()
+    await text.evaluate(input => input.setSelectionRange(0, 5))
+    await refresh('FAILED', 'Failed run')
+    await expect(text).toBeFocused()
+    expect(await text.evaluate(input => [input.selectionStart, input.selectionEnd])).toEqual([0, 5])
+    await page.keyboard.type('Daily')
+    await expect(text).toHaveValue('Daily workflows\nDaily loads')
+    await create.getByRole('button', { name: 'Add Note', exact: true }).click()
+    const note = page.locator('.react-flow__node-note')
+    await expect(note.locator('.dependency-note-text')).toHaveText('Daily workflows\nDaily loads')
+    await expect(note.locator('.dependency-note')).toHaveCSS('border-radius', '16px')
+    await expect(node(page, 'child').locator('.dependency-workflow-tile')).toHaveCSS('border-radius', '12px')
+    const before = await canvasState(page)
+    await note.getByRole('button', { name: 'Edit Note', exact: true }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit Note', exact: true })
+    await expect(edit.getByRole('textbox', { name: 'Note text', exact: true })).toBeFocused()
+    await edit.getByRole('textbox', { name: 'Note text', exact: true }).evaluate(input => input.setSelectionRange(input.value.length, input.value.length))
+    await page.keyboard.type(' in progress')
+    await refresh('RUNNING', 'Running')
+    await expect(edit.getByRole('textbox', { name: 'Note text', exact: true })).toBeFocused()
+    await page.keyboard.type('!')
+    await expect(edit.getByRole('textbox', { name: 'Note text', exact: true })).toHaveValue('Daily workflows\nDaily loads in progress!')
+    await page.keyboard.press('Escape')
+    await expect(edit).toHaveCount(0)
+    await expect(note.locator('.dependency-note-text')).toHaveText('Daily workflows\nDaily loads')
+    expect(await canvasState(page)).toEqual(before)
+    expect(state.submissions).toEqual([])
+    expect(state.errors).toEqual([])
+  })
+}
