@@ -1071,6 +1071,35 @@ The page reports unmatched dependency references without deleting them or
 importing assignments from `WORKFLOW_DEPENDENCY`. It does not change the
 existing execution engine, schedules or tasks.
 
+**Dependencies** uses the drag-and-drop canvas. Notes, their sizes and colors,
+and workflow positions are drafts until **Save changes**. Saved layouts are
+shared with every user of the same configuration source; open or refresh the
+view to load the latest layout. Concurrent stale saves are rejected and retain
+the draft. **Discard changes** restores both rules and layout without zooming.
+Existing browser layouts are offered as a draft only when no shared layout has
+been saved; save once to share them. Selection, search, zoom and focused groups
+remain personal to the current view.
+
+The canvas uses a pale green line grid, white workflow tiles and translucent
+Notes. Assigned job definitions determine the symbols: DBT, Snowflake SQL, or
+both in a wider tile. Empty workflows and unknown job types use a workflow
+symbol. A corner badge shows successful runs, current running activity or
+failed runs from the same live Monitor feed; waiting and warning states have
+separate indicators. Workflows without a completed result have no success
+badge. Live status updates retain positions, zoom and unsaved configuration.
+
+PostgreSQL stores this separately in `kumo_task_engine.dependency_layout`, so
+layout-only saves do not create executable graph revisions. Apply incremental
+migration `011_dependency_layout.sql` with `flask --app app task-engine init`
+in the configured environment. Snowflake stores the JSON layout in the existing
+`APPLICATION_PARAMETERS` table under the orchestration namespace instance,
+`SYSTEM / DEPENDENCY_CANVAS_LAYOUT`; it requires no DDL change.
+
+Connections use OnSuccess, OnSuccessOrWarning, OnError, OnErrorOrWarning or
+Unconditional, with the parent freshness rule retained. PostgreSQL migration
+`010_dependency_conditions.sql` adds the WARNING terminal outcome; startup
+applies both incremental migrations under the existing transaction lock.
+
 The parallel execution engine uses `WORKFLOW_EXECUTION_LOG` for both pending
 requests and workflow/job results. Each manual run creates one temporary
 workflow task bound to that execution and removes it afterward. Idle unscheduled

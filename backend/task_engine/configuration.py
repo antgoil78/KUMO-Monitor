@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from .dependencies import digest, graph_definition, record_revision
 from .store import Conflict
+from dependency_conditions import condition_from_flags, normalize_condition
 
 TRIAL_KEY = 'wf1-sql-trial'
 
@@ -48,6 +49,8 @@ class Configuration:
                     parentId=rule['key'] if rule else None,trigger='DEP' if rule else None,sql='',
                     success=rule['success'] if rule else None,warning=rule['warning'] if rule else None,error=rule['error'] if rule else None,
                     allow=rule['allow'] if rule else node['allow'],parentMustBeNewer=rule['parentMustBeNewer'] if rule else False))
+                if rule:
+                    rows[-1]['condition'] = rule.get('condition') or condition_from_flags(rule)
             for index,job in enumerate(plan['jobs']):
                 job_key=job['key'];name=job.get('name',node['name']+' SQL' if len(plan['jobs'])==1 else job_key)
                 jobs[job_key]=dict(JOB_ID=job_key,JOB_NAME=name,DESCRIPTION=job.get('description',''),JOB_TYPE='SQL',
@@ -147,7 +150,7 @@ class Configuration:
             # The existing dependency screen carries assignments; it cannot edit them.
             if sorted((r for r in rows if r.get('jobId')),key=lambda r:r['id']) != sorted((r for r in payload['rows'] if r['jobId']),key=lambda r:r['id']):
                 raise ValueError('Edit jobs and assignments on the Workflow page')
-            workflow_rows=[r for r in rows if not r.get('jobId')]
+            workflow_rows=[dict(r, **normalize_condition(r)) for r in rows if not r.get('jobId')]
             keys={n['key'] for n in definition['nodes']}
             if {r.get('workflowId') for r in workflow_rows}!=keys:
                 raise ValueError('Keep exactly the WF1–WF4 workflows in this trial')
@@ -168,5 +171,5 @@ class Configuration:
                     node['allow']=root['allow']
                 else:
                     node['allow']=True
-                node['parents']=[dict(key=r['parentId'],**{f:r.get(f) for f in ('success','warning','error','allow','parentMustBeNewer')}) for r in parents]
+                node['parents']=[dict(key=r['parentId'],**{f:r.get(f) for f in ('condition','success','warning','error','allow','parentMustBeNewer')}) for r in parents]
         return self.change(body,actor,mutate)

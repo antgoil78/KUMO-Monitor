@@ -51,7 +51,7 @@ class FakeTasks:
 
     def drop(self,job):
         current=next(j for j in self.store.read(job['run_id'])['jobs'] if j['id']==job['id'])
-        assert current['state'] in ('SUCCESS','FAILED','CANCELLED','SKIPPED'),'outcome must commit before DROP'
+        assert current['state'] in ('SUCCESS','WARNING','FAILED','CANCELLED','SKIPPED'),'outcome must commit before DROP'
         self.drops.append(str(job['id']))
         if self.drop_fails:raise RuntimeError('drop unavailable')
         self.native.pop(str(job['id']),None)

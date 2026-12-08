@@ -53,6 +53,8 @@ export function configurationApi(source) {
   const prefix = '/api/orchestration/task-engine/configuration'
   return {
     orchestrationConfiguration: () => requestJson(prefix),
+    saveDependencyLayout: body => requestJson(`${prefix}/layout`, { method: 'PUT', body: JSON.stringify(body) }),
+    dependencyLayout: () => requestJson(`${prefix}/layout`),
     orchestrationCatalog: () => requestJson(prefix),
     saveOrchestrationConfiguration: body => requestJson(prefix, { method: 'PUT', body: JSON.stringify(body) }),
     saveOrchestrationJobOrder: body => requestJson(`${prefix}/job-order`, { method: 'PUT', body: JSON.stringify(body) }),
@@ -126,6 +128,8 @@ export const api = {
   orchestrationFlow: () => requestJson('/api/orchestration/flow', { timeoutMs: 120000 }),
   orchestrationCatalog: () => requestJson('/api/orchestration/catalog', { timeoutMs: 120000 }),
   orchestrationConfiguration: () => requestJson('/api/orchestration/configuration', { timeoutMs: 120000 }),
+  saveDependencyLayout: body => requestJson('/api/orchestration/configuration/layout', { method: 'PUT', body: JSON.stringify(body) }),
+  dependencyLayout: () => requestJson('/api/orchestration/configuration/layout'),
   orchestrationEngine: () => requestJson('/api/orchestration/engine'),
   orchestrationMonitor: (refresh = false) => requestJson(`/api/orchestration/monitor${refresh ? '?refresh=1' : ''}`),
   setOrchestrationWorkflowState: (workflowId, enabled, expectedEnabled) => requestJson(`/api/orchestration/workflows/${encodeURIComponent(workflowId)}/state`, { method: 'PATCH', body: JSON.stringify({ enabled, expectedEnabled }), timeoutMs: 120000 }),

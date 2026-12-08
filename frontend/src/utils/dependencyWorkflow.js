@@ -1,0 +1,46 @@
+import { dagExecution, dagTone } from './workflowDag.js'
+
+// Resolve assigned definitions, including disabled jobs, without using the
+// currently executing subset or unrelated jobs in the shared catalog.
+export function workflowTechnologies(rows, jobs) {
+  const definitions = new Map((jobs || []).map(job => [String(job.JOB_ID), job]))
+  const assigned = new Map()
+  for (const row of rows) {
+    if (!row.jobId) continue
+    const type = String(definitions.get(String(row.jobId))?.JOB_TYPE || '').trim().toUpperCase()
+    const kind = ['DBT', 'SQL'].includes(type) ? type : 'WORKFLOW'
+    const id = String(row.workflowId)
+    if (!assigned.has(id)) assigned.set(id, new Set())
+    assigned.get(id).add(kind)
+  }
+  return new Map([...assigned].map(([id, kinds]) => [id, ['DBT', 'SQL', 'WORKFLOW'].filter(kind => kinds.has(kind))]))
+}
+
+export function dependencyNodeSize(technologies = []) {
+  return { width: 164 + Math.max(0, technologies.length - 1) * 60, height: 138 }
+}
+
+export function dependencyTileWidth(technologies = []) {
+  return 80 + Math.max(0, technologies.length - 1) * 64
+}
+
+export function dependencyNodeHandles(technologies = []) {
+  const tileWidth = dependencyTileWidth(technologies)
+  const left = (dependencyNodeSize(technologies).width - tileWidth) / 2
+  // Match the tile's 80px height, 2px border and 25/50/75% output ports.
+  // Explicit geometry keeps handles available before DOM measurement on reload.
+  return [{ id: 'in-input', type: 'target', position: 'left', x: left + 2 - 6, y: 40 - 6, width: 12, height: 12 },
+    ...['success', 'unconditional', 'failure'].map((port, index) => ({ id: `out-${port}`, type: 'source', position: 'right',
+      x: left + tileWidth - 2 - 5, y: 2 + 76 * (index + 1) / 4 - 5, width: 10, height: 10 }))]
+}
+
+export function dependencyWorkflowStatus(workflow) {
+  if (!workflow) return { tone: 'neutral', label: 'Run status unavailable' }
+  const execution = dagExecution(workflow)
+  // An active execution takes precedence over the last completed result.
+  const tone = workflow.run?.status === 'RUNNING' ? 'running' : dagTone(execution)
+  const labels = { running: 'Running', success: 'Successful run', failed: 'Failed run',
+    warning: ['NEEDS REVIEW', 'BLOCKED'].includes(execution.state) ? 'Run needs attention' : 'Run completed with warnings',
+    waiting: 'Waiting to run', neutral: 'No completed run' }
+  return { tone, label: labels[tone] }
+}

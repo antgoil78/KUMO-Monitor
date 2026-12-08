@@ -28,7 +28,8 @@ def encode(value):
 
 @blueprint.errorhandler(Exception)
 def error(exc):
-    status=409 if isinstance(exc,Conflict) else 404 if isinstance(exc,LookupError) else 400 if isinstance(exc,ValueError) else 503
+    from dependency_layout import LayoutConflict
+    status=409 if isinstance(exc,(Conflict,LayoutConflict)) else 404 if isinstance(exc,LookupError) else 400 if isinstance(exc,ValueError) else 503
     # Do not return PostgreSQL connection errors/DSNs to the browser.
     message=str(exc) if isinstance(exc,(Conflict,LookupError,ValueError,PermissionError)) else 'Engine database unavailable; check the worker and PostgreSQL'
     return jsonify(ok=False,error=message),status
@@ -92,6 +93,15 @@ def update_schedule(schedule_id):
 def graphs():
     from .dependencies import Graphs
     return jsonify(encode(Graphs(store()).status()))
+
+
+@blueprint.route(PREFIX+'/configuration/layout',methods=['GET','PUT'])
+def configuration_layout():
+    from .layout import Layout
+    service=Layout(store())
+    if request.method=='GET':return jsonify(service.read())
+    actor=current_app.extensions['task_prototype_actor_context']().get('userName') or 'LOCAL_DEV'
+    return jsonify(service.save(request.get_json(silent=True),actor))
 
 
 @blueprint.route(PREFIX+'/configuration',methods=['GET','PUT'])

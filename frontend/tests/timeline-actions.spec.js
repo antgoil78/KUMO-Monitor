@@ -81,7 +81,7 @@ test('run actions open the selected execution and preserve monitor context', asy
   await expect(page.getByLabel('Timeline zoom',{exact:true})).toHaveValue('43200000')
   await shortBar().click()
   await dialog().getByRole('button',{name:'Dependencies',exact:true}).click()
-  await expect(page.getByLabel('Search dependency configuration',{exact:true})).toHaveValue('PYMT LOAD')
+  await expect(page.getByLabel('Search dependency canvas',{exact:true})).toHaveValue('PYMT LOAD')
   await page.getByRole('button',{name:'← Monitor',exact:true}).click()
   await shortBar().click()
   await dialog().getByRole('button',{name:'Trace relations',exact:true}).click()

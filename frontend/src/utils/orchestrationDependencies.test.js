@@ -1,8 +1,55 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addWorkflowParent, createRunPreview, evaluateDependency, removeWorkflowParent, sampleConfiguration, validateConfiguration, workflowParentIssue } from './orchestrationDependencies.js'
+import { addWorkflowParent, createRunPreview, dependencyCondition, dependencyConditions, dependencyRequestRows, evaluateDependency, removeWorkflowParent, sampleConfiguration, validateConfiguration, workflowParentIssue } from './orchestrationDependencies.js'
 
 const fresh = () => structuredClone(sampleConfiguration)
+
+test('save requests send current named conditions, preserving custom flags and job assignments', () => {
+  const rows = fresh()
+  const child = rows.find(row => row.id === 'wf2')
+  child.condition = 'OnSuccess'
+  Object.assign(child, { success: false, warning: true, error: true })
+  const request = dependencyRequestRows(rows)
+  assert.equal(request.find(row => row.id === 'wf2').condition, 'OnErrorOrWarning')
+  assert.equal(child.condition, 'OnSuccess')
+  assert.deepEqual(request.filter(row => row.jobId), rows.filter(row => row.jobId))
+  Object.assign(child, { success: true, warning: false, error: true })
+  assert.equal(dependencyRequestRows(rows).find(row => row.id === 'wf2').condition, null)
+})
+
+test('named conditions release only their accepted parent outcomes and still wait for completion and freshness', () => {
+  const outcomes = {
+    OnSuccess: ['SUCCESS'], OnSuccessOrWarning: ['SUCCESS', 'WARNING'],
+    OnError: ['ERROR'], OnErrorOrWarning: ['ERROR', 'WARNING'], Unconditional: ['SUCCESS', 'WARNING', 'ERROR']
+  }
+  for (const condition of dependencyConditions) {
+    const rows = fresh(), target = rows.find(row => row.id === 'wf2')
+    Object.assign(target, condition.rules, { parentMustBeNewer: true })
+    const runs = createRunPreview(rows, 'fresh')
+    for (const status of ['SUCCESS', 'WARNING', 'ERROR', 'SKIPPED', 'RUNNING', 'WAITING']) {
+      runs.wf1.status = status
+      const expected = outcomes[condition.value].includes(status) ? 'READY' : ['RUNNING', 'WAITING'].includes(status) ? 'WAITING' : 'BLOCKED'
+      assert.equal(evaluateDependency(target, rows, runs).state, expected, `${condition.value} / ${status}`)
+    }
+    runs.wf1.status = outcomes[condition.value][0]
+    runs.wf1.endedAt = '2026-12-08T09:00:00'
+    runs.wf2.lastStartedAt = '2026-12-08T09:00:00'
+    assert.equal(evaluateDependency(target, rows, runs).state, 'STALE PARENT', condition.value)
+  }
+})
+
+test('condition labels respect existing nullable flags and leave unsupported combinations intact', () => {
+  const legacy = { success: null, warning: true, error: false }
+  assert.equal(dependencyCondition(legacy).value, 'OnSuccessOrWarning')
+  assert.deepEqual(legacy, { success: null, warning: true, error: false })
+  assert.equal(dependencyCondition({ success: false, warning: null, error: true }).value, 'OnErrorOrWarning')
+  assert.equal(dependencyCondition({ success: true, warning: null, error: true }).value, 'Unconditional')
+  for (const rules of [
+    { success: false, warning: false, error: false },
+    { success: false, warning: true, error: false },
+    { success: true, warning: false, error: true }
+  ]) assert.equal(dependencyCondition(rules), null)
+})
 
 test('canvas validates duplicate and transitive parent links across multiple parents without treating jobs as workflows', () => {
   const rows = addWorkflowParent(fresh(), 'wf2', { parentId: 'wf3' })

@@ -87,11 +87,22 @@ test('failed refresh keeps loaded history, retries it, and a new range clears it
 })
 
 test('dependency drafts require confirmation before sidebar navigation and guard reloads', async ({ page, timeline }) => {
+  const root = { jobId: null, trigger: null, parentId: null, success: null, warning: null, error: null, sql: '', allow: true, parentMustBeNewer: false }
+  await page.route('**/api/orchestration/configuration/layout', route => route.fulfill({ json: { ok: true, revision: 0, layout: { positions: {}, notes: [] } } }))
+  await page.route('**/api/orchestration/configuration', route => route.fulfill({ json: { ok: true, source: 'Validation', revision: 'r1', workflows: [], rows: [
+    { ...root, id: 'parent', workflowId: 'parent', name: 'Parent' },
+    { ...root, id: timeline.wfId, workflowId: timeline.wfId, name: 'PYMT LOAD', parentId: 'parent', trigger: 'DEP' }
+  ] } }))
   await page.goto('/?page=orchestrationDependencies')
-  await page.getByRole('button', { name: 'Show parents for PYMT LOAD', exact: true }).click()
-  const allow = page.getByLabel('PYMT LOAD allow', { exact: true })
-  await allow.selectOption('false')
-  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  const markDraft = async () => {
+    await page.locator('.react-flow__edge').focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('dialog').getByRole('combobox').selectOption('OnError')
+    await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
+  }
+  await markDraft()
+  const save = page.getByRole('button', { name: 'Save changes', exact: true })
+  await expect(save).toBeEnabled()
   const beforeUnloadPrevented = () => page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)
@@ -104,11 +115,10 @@ test('dependency drafts require confirmation before sidebar navigation and guard
   })
   await page.getByRole('button', { name: 'Monitor', exact: true }).click()
   await cancelled
-  await expect(allow).toHaveValue('false')
-  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  await expect(save).toBeEnabled()
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
   expect(await beforeUnloadPrevented()).toBe(false)
-  await allow.selectOption('false')
+  await markDraft()
   const accepted = page.waitForEvent('dialog').then(dialog => dialog.accept())
   await page.getByRole('button', { name: 'Monitor', exact: true }).click()
   await accepted

@@ -89,6 +89,7 @@ class ConfigurationTests(unittest.TestCase):
         data=self.read()
         wf4=[r for r in data['rows'] if r['workflowId']=='WF4' and not r['jobId']]
         wf4[0].update(success=None,error=True,parentMustBeNewer=True)
+        wf4[0].pop('condition')  # Legacy flag-only request with a custom combination.
         wf4[1].update(allow=False,parentMustBeNewer=False)
         changed=self.service.dependencies(dict(rows=data['rows'],revision=1),'RULE_EDITOR')
         rules=[r for r in changed['rows'] if r['workflowId']=='WF4' and not r['jobId']]
@@ -97,6 +98,7 @@ class ConfigurationTests(unittest.TestCase):
         # Remove WF3's parent, making it an independent root in the next revision.
         row=next(r for r in changed['rows'] if r['id']=='WF3')
         row.update(parentId=None,trigger=None,success=None,warning=None,error=None,parentMustBeNewer=False)
+        row.pop('condition')
         self.service.dependencies(dict(rows=changed['rows'],revision=2),'RULE_EDITOR')
         self.assertIsNone(next(r for r in self.read()['rows'] if r['id']=='WF3')['parentId'])
 
@@ -124,7 +126,7 @@ class ConfigurationTests(unittest.TestCase):
         worker=DependencyWorker(self.store);worker.step()
         self.service.job('WF2-sql',dict(revision=1,sqlCommand='SELECT 42',enabled=False),'EDITOR')
         self.patch_workflow(enabled=False)
-        data=self.read();next(r for r in data['rows'] if r['id']=='WF2')['success']=False
+        data=self.read();rule=next(r for r in data['rows'] if r['id']=='WF2');rule.pop('condition');rule['success']=False
         self.service.dependencies(dict(rows=data['rows'],revision=data['revision']),'EDITOR')
         self.assertEqual(self.graphs.read(cascade)['cascade']['snapshot'],original)
         self.complete(cascade,'WF1');DependencyWorker(Store(self.store.settings)).step()
@@ -160,7 +162,7 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.service.orders(dict(revision=2,orders=[dict(workflowId='WF1',jobIds=['a'])]),'INVALID')
 
     def test_configured_failure_rule_affects_only_new_execution(self):
-        data=self.read();next(r for r in data['rows'] if r['id']=='WF2')['error']=True
+        data=self.read();rule=next(r for r in data['rows'] if r['id']=='WF2');rule.pop('condition');rule['error']=True
         self.service.dependencies(dict(rows=data['rows'],revision=1),'EDITOR')
         cascade=self.graphs.start(self.graph['id'],dict(requestId='accept-error'),'RUNNER')['cascadeId']
         worker=DependencyWorker(self.store);worker.step();self.complete(cascade,'WF1','FAILED');worker.step()

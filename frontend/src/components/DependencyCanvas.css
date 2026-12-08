@@ -1,13 +1,81 @@
-.workflow-flow-dependency-rules { position: absolute; top: 82px; left: 18px; right: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.workflow-flow-dependency-rules .button { padding: 4px 8px; font-size: 11px; }
-.dependency-canvas { position: relative; }
-.dependency-canvas .dependency-drop-valid .workflow-flow-group { outline: 3px solid #53d397; outline-offset: 4px; background: #193d31; }
-.dependency-canvas .dependency-drop-invalid .workflow-flow-group { outline: 3px solid #ff787c; outline-offset: 4px; background: #44252c; }
+.dependency-canvas-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.dependency-toolbar { display: flex; flex: 0 0 auto; align-items: center; gap: 16px; margin-bottom: 10px; }
+.dependency-search { position: relative; flex: 0 1 270px; min-width: 0; }
+.dependency-toolbar .search-input { width: 100%; border-radius: 4px; font-size: 12px; }
+.dependency-search-results { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: max(100%, 320px); max-width: calc(100vw - 32px); max-height: min(320px, 45dvh); overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid #49546a; border-radius: 4px; background: #20232d; box-shadow: 0 8px 24px #0008; }
+.dependency-search-results [role="option"] { display: grid; gap: 3px; padding: 9px 10px; border-radius: 3px; color: #d3d9e5; cursor: pointer; overflow-wrap: anywhere; }
+.dependency-search-results [role="option"]:hover, .dependency-search-results [aria-selected="true"] { background: #303e58; }
+.dependency-search-results strong { font-size: 12px; font-weight: 500; }
+.dependency-search-results small, .dependency-search-no-results { color: #9a9ca5; font-size: 11px; }
+.dependency-search-no-results { padding: 10px; }
+.dependency-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.dependency-toolbar-actions .button { flex-shrink: 0; padding: 8px 12px; font-size: 12px; white-space: nowrap; }
+.dependency-toolbar-actions .od-refresh { padding: 6px 10px; font-size: 17px; }
+.dependency-canvas-editor .dependency-canvas { position: relative; flex: 1; height: auto; min-height: 0; border-color: #b6d2c7; background: #edf4f0; }
+.dependency-workflow { display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; color: #41665c; cursor: grab; }
+.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border: 2px solid #78bca6; border-radius: 3px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
+.dependency-canvas .dependency-workflow-tile.is-mixed { width: 144px; }
+.dependency-workflow:hover .dependency-workflow-tile { border-color: #419a7c; }
+.dependency-workflow.relationship-focus .dependency-workflow-tile, .react-flow__node-workflow.selected .dependency-workflow-tile { outline: 2px solid #4d9d81; outline-offset: 4px; }
+.dependency-workflow-symbols { display: flex; align-items: center; justify-content: center; gap: 17px; pointer-events: none; }
+.dependency-workflow-symbol { display: block; width: 42px; height: 42px; object-fit: contain; }
+.dependency-workflow-symbol svg { display: block; width: 100%; height: 100%; }
+.dependency-workflow-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; overflow: hidden; margin-top: 15px; color: #355f52; font-size: 14px; font-weight: 500; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.dependency-run-indicator { position: absolute; right: -10px; bottom: -10px; display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid #edf4f0; border-radius: 50%; color: #fff; pointer-events: none; }
+.dependency-run-indicator svg { width: 17px; height: 17px; }
+.dependency-run-indicator.is-success { background: #67b99b; }
+.dependency-run-indicator.is-failed { background: #cc5362; }
+.dependency-run-indicator.is-running { background: #4a9b91; }
+.dependency-run-indicator.is-warning { background: #bd8c35; }
+.dependency-run-indicator.is-waiting { background: #879d96; }
+.dependency-run-spinner { transform-origin: center; animation: dependency-run-spin 1s linear infinite; }
+@keyframes dependency-run-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dependency-run-spinner { animation-duration: 3s; } }
+.dependency-canvas .react-flow__controls { border: 1px solid #c1d5cc; box-shadow: 0 2px 7px #31594412; }
+.dependency-canvas .react-flow__controls-button { border-color: #d7e5df; background: #f9fcfa; color: #42685b; fill: currentColor; }
+.dependency-canvas .react-flow__controls-button:hover { background: #e1eee7; }
+.dependency-canvas .react-flow__minimap { border: 1px solid #c1d5cc; border-radius: 4px; background: #f9fcfa; }
+.dependency-canvas-notices { position: absolute; bottom: 12px; left: 52px; z-index: 20; display: grid; gap: 8px; max-width: min(520px, calc(100% - 104px)); max-height: 30%; overflow-y: auto; pointer-events: none; }
+.dependency-canvas-notices > * { margin: 0; pointer-events: auto; }
+.dependency-canvas-notices:empty { display: none; }
+.dependency-canvas .dependency-port { width: 10px !important; height: 10px !important; border: 2px solid #edf4f0 !important; box-shadow: 0 0 0 1px #88b7a5; }
+.dependency-canvas .dependency-port::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+.dependency-canvas .dependency-port-input { width: 12px !important; height: 12px !important; }
+.dependency-canvas .dependency-port:hover, .dependency-canvas .dependency-port:focus-visible { outline: 2px solid #4d9d81; outline-offset: 3px; }
+.dependency-canvas .dependency-port.connectingto.valid { outline: 3px solid #6abe9e; outline-offset: 4px; }
+.dependency-canvas .dependency-port.connectingto:not(.valid) { outline: 3px solid #cd5362; outline-offset: 4px; }
 .dependency-canvas .react-flow__edge { cursor: pointer; }
 .dependency-canvas .react-flow__node.dragging { opacity: .7; }
-.dependency-canvas-feedback { min-height: 38px; padding: 8px 0; color: #a6bdd9; font-size: 12px; }
+.dependency-note { width: 100%; height: 100%; padding: 12px 18px; border: 1px solid color-mix(in srgb, var(--note-color) 28%, #a9c2b54d); border-radius: 6px; background: color-mix(in srgb, var(--note-color) 11%, transparent); }
+.react-flow__node-note.selected .dependency-note { border-color: color-mix(in srgb, var(--note-color) 65%, #658f7f); }
+.dependency-note-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none; }
+.dependency-note-heading:hover { background: transparent; }
+.dependency-note-heading:active { cursor: grabbing; }
+.dependency-note-heading > span { display: flex; align-items: center; gap: 8px; min-width: 0; color: #527367; font-size: 10px; font-weight: 500; opacity: .65; }
+.dependency-note:hover .dependency-note-heading > span, .react-flow__node-note.selected .dependency-note-heading > span { opacity: 1; }
+.dependency-note-heading > span svg { flex-shrink: 0; }
+.dependency-note-actions { display: flex; align-items: center; gap: 8px; opacity: 0; }
+.dependency-note:hover .dependency-note-actions, .dependency-note:focus-within .dependency-note-actions, .react-flow__node-note.selected .dependency-note-actions { opacity: 1; }
+.dependency-note-actions button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #33465e; font-size: 21px; cursor: pointer; }
+.dependency-note-actions button:hover { background: #243c5914; }
+.dependency-note-actions :focus-visible { outline: 2px solid #243c59; outline-offset: 2px; }
+.dependency-note-text { max-height: 112px; overflow-y: auto; margin-top: 6px; background: transparent; color: #416358; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 18px; font-weight: 400; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dependency-note .dependency-note-resize.handle { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid #7990ad; border-radius: 4px; background: #f5f9fd; color: #466180; }
+.dependency-note .dependency-note-resize.handle:hover { background: #dceafa; border-color: #326ca5; }
+.dependency-note-field { display: grid; gap: 8px; }
+.dependency-note-palette { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 20px 0 0; padding: 0; border: 0; }
+.dependency-note-palette legend { margin-bottom: 8px; }
+.od-dialog .dependency-note-palette label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 8px; border: 1px solid #4b5364; border-radius: 4px; color: #e3eaf4; cursor: pointer; }
+.dependency-note-palette label:has(:checked) { border-color: var(--note-color); background: color-mix(in srgb, var(--note-color) 20%, #20232d); }
+.dependency-note-palette label:focus-within { outline: 2px solid #8fc2ff; outline-offset: 2px; }
+.dependency-note-palette input { width: 14px; min-width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--note-color); }
+@media (max-width: 600px) { .dependency-canvas .react-flow__minimap { display: none; } }
+@media (max-width: 500px) { .dependency-note-palette { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dependency-canvas-feedback { padding: 10px 14px; border: 1px solid #6e3c45; border-radius: 4px; background: #261b22; color: #efadb3; font-size: 12px; }
 .dependency-canvas-empty { position: absolute; inset: 45% 0 auto; text-align: center; pointer-events: none; }
 .od-relationship { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px; border: 1px solid #35445b; background: #151b25; border-radius: 4px; }
 .od-relationship span { color: #858a9b; }
 .od-parent-summary { margin: 12px 0 0; }
 .od-parent-summary li { margin: 5px 0; }
+
+@media (max-width: 900px) { .dependency-toolbar { flex-wrap: wrap; gap: 8px; } .dependency-search { flex: 1 0 100%; } .dependency-toolbar-actions { width: 100%; margin: 0; overflow-x: auto; } }

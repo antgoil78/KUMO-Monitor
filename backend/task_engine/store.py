@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import uuid
 
-TERMINAL = {'SUCCESS', 'FAILED', 'CANCELLED', 'SKIPPED'}
+TERMINAL = {'SUCCESS', 'WARNING', 'FAILED', 'CANCELLED', 'SKIPPED'}
 NATIVE_ACTIVE = {'SUBMITTING', 'SUBMITTED', 'SCHEDULED', 'RUNNING'}
 
 
@@ -213,7 +213,7 @@ class Store:
         conn.execute('''UPDATE kumo_task_engine.runs SET started_at=COALESCE(started_at,
             (SELECT MIN(native_started_at) FROM kumo_task_engine.attempts WHERE run_id=%s)) WHERE id=%s''',(run_id,run_id))
         if all(s in TERMINAL for s in states):
-            state='FAILED' if 'FAILED' in states else 'CANCELLED' if 'CANCELLED' in states else 'SKIPPED' if all(s=='SKIPPED' for s in states) else 'SUCCESS'
+            state='FAILED' if 'FAILED' in states else 'CANCELLED' if 'CANCELLED' in states else 'SKIPPED' if all(s=='SKIPPED' for s in states) else 'WARNING' if 'WARNING' in states else 'SUCCESS'
             conn.execute('''UPDATE kumo_task_engine.runs SET state=%s,ended_at=COALESCE(ended_at,
                 (SELECT MAX(ended_at) FROM kumo_task_engine.attempts WHERE run_id=%s),clock_timestamp()) WHERE id=%s''',(state,run_id,run_id))
             if not run['terminal_event_written']:
@@ -263,7 +263,7 @@ class Store:
                 AND ("""+phases[phase]+""")
                 AND a.next_check_at<=clock_timestamp()
                 AND ((a.state='QUEUED' AND NOT r.cancel_requested AND NOT EXISTS (
-                    SELECT 1 FROM kumo_task_engine.attempts p WHERE p.run_id=a.run_id AND p.job_key=ANY(a.depends_on) AND p.state<>'SUCCESS'))
+                    SELECT 1 FROM kumo_task_engine.attempts p WHERE p.run_id=a.run_id AND p.job_key=ANY(a.depends_on) AND p.state NOT IN ('SUCCESS','WARNING')))
                     OR a.state IN ('CREATING','SUBMITTING','SUBMITTED','SCHEDULED','RUNNING')
                     OR a.cleanup_state='PENDING')
                 ORDER BY (r.cancel_requested AND a.state IN ('CREATING','SUBMITTING','SUBMITTED','SCHEDULED','RUNNING')) DESC,

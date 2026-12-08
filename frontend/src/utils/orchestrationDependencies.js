@@ -1,5 +1,27 @@
 // Local prototype only: definitions and per-execution state are separate.
 const rule = { trigger: 'DEP', success: null, warning: null, error: null, sql: '', allow: true, parentMustBeNewer: false }
+export const dependencyConditions = [
+  { value: 'OnSuccess', port: 'success', rules: { success: true, warning: false, error: false } },
+  { value: 'OnSuccessOrWarning', port: 'success', rules: { success: true, warning: true, error: false } },
+  { value: 'OnError', port: 'failure', rules: { success: false, warning: false, error: true } },
+  { value: 'OnErrorOrWarning', port: 'failure', rules: { success: false, warning: true, error: true } },
+  { value: 'Unconditional', port: 'unconditional', rules: { success: null, warning: null, error: null } }
+]
+
+export function dependencyCondition(row) {
+  // TRUE and NULL both accept the corresponding outcome in the existing engine.
+  return dependencyConditions.find(condition => ['success', 'warning', 'error']
+    .every(field => (row[field] !== false) === (condition.rules[field] !== false))) || null
+}
+
+export function dependencyRequestRows(rows) {
+  return rows.map(row => {
+    if (row.jobId) return row
+    const { condition, ...rule } = row
+    return row.parentId ? { ...rule, condition: dependencyCondition(row)?.value || null } : rule
+  })
+}
+
 export const sampleConfiguration = [
   { ...rule, id: 'wf1', workflowId: 'wf1', name: 'WF1', jobId: null, parentId: null, trigger: null },
   { ...rule, id: 'wf1-job1', workflowId: 'wf1', name: 'JOB1', jobId: 'job1', parentId: 'wf1' },

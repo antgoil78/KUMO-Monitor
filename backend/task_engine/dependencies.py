@@ -7,6 +7,7 @@ import uuid
 
 from .store import Conflict, TERMINAL, WorkflowBusy, normalize
 from .decisions import record as record_decision
+from dependency_conditions import accepts_outcome, normalize_condition
 
 NODE_DONE = TERMINAL | {'BLOCKED'}
 
@@ -66,15 +67,13 @@ def graph_definition(body):
             raise ValueError('parents must be a list of workflow rules')
         rules = []; seen = set()
         for rule in parents:
-            if not isinstance(rule, dict) or set(rule)-{'key','success','warning','error','allow','parentMustBeNewer'}:
-                raise ValueError('Parent rules accept key, success, warning, error, allow and parentMustBeNewer')
+            if not isinstance(rule, dict) or set(rule)-{'key','condition','success','warning','error','allow','parentMustBeNewer'}:
+                raise ValueError('Parent rules accept key, condition, outcome flags, allow and parentMustBeNewer')
             parent = rule.get('key')
             if not isinstance(parent, str) or parent == node_key or parent in seen:
                 raise ValueError('Parent references must be distinct and cannot refer to themselves')
-            value = dict(key=parent, success=rule.get('success', True), warning=rule.get('warning', False), error=rule.get('error', False),
+            value = dict(key=parent, **normalize_condition(rule, defaults=(True, False, False)),
                          allow=rule.get('allow', True), parentMustBeNewer=rule.get('parentMustBeNewer', False))
-            if any(v is not None and not isinstance(v, bool) for k,v in value.items() if k in ('success','warning','error')):
-                raise ValueError('Outcome rule flags must be true, false or null')
             if not isinstance(value['allow'], bool) or not isinstance(value['parentMustBeNewer'], bool):
                 raise ValueError('Rule allow/freshness flags must be boolean')
             seen.add(parent); rules.append(value)
@@ -102,8 +101,7 @@ def graph_definition(body):
 
 
 def accepts(state, rule):
-    flag = {'SUCCESS':'success', 'WARNING':'warning', 'FAILED':'error'}.get(state)
-    return bool(rule['allow'] and flag and rule[flag] is not False)
+    return accepts_outcome(state, rule)
 
 
 def enqueue(conn, cascade_id):
@@ -490,7 +488,7 @@ class DependencyWorker:
         states = [n['state'] for n in nodes.values()]
         complete = all(s in NODE_DONE for s in states)
         if complete:
-            state='FAILED' if any(s in ('FAILED','BLOCKED') for s in states) else 'CANCELLED' if cascade['cancel_requested'] or 'CANCELLED' in states else 'SKIPPED' if all(s=='SKIPPED' for s in states) else 'SUCCESS'
+            state='FAILED' if any(s in ('FAILED','BLOCKED') for s in states) else 'CANCELLED' if cascade['cancel_requested'] or 'CANCELLED' in states else 'SKIPPED' if all(s=='SKIPPED' for s in states) else 'WARNING' if 'WARNING' in states else 'SUCCESS'
         else:
             state='UNKNOWN' if 'UNKNOWN' in states else 'RUNNING' if 'ADMITTED' in states else 'QUEUED'
         conn.execute('UPDATE kumo_task_engine.cascades SET state=%s,ended_at=CASE WHEN %s THEN COALESCE(ended_at,clock_timestamp()) ELSE NULL END WHERE id=%s', (state,complete,cascade_id))
