@@ -13,9 +13,12 @@
 .dependency-toolbar-actions .od-refresh { padding: 6px 10px; font-size: 17px; }
 .dependency-canvas-editor .dependency-canvas { position: relative; flex: 1; height: auto; min-height: 0; border-color: #b6d2c7; background: #edf4f0; }
 .dependency-workflow { display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; color: #41665c; cursor: grab; }
-.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border: 2px solid #78bca6; border-radius: 3px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
+.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border: 2px solid #78bca6; border-radius: 12px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
 .dependency-canvas .dependency-workflow-tile.is-mixed { width: 144px; }
 .dependency-workflow:hover .dependency-workflow-tile { border-color: #419a7c; }
+.dependency-workflow.is-disabled .dependency-workflow-tile { border-color: #9caca6; background: #f3f5f4; }
+.dependency-workflow.is-disabled .dependency-workflow-symbols { opacity: .5; }
+.dependency-workflow.is-disabled .dependency-workflow-name { color: #788b83; }
 .dependency-workflow.relationship-focus .dependency-workflow-tile, .react-flow__node-workflow.selected .dependency-workflow-tile { outline: 2px solid #4d9d81; outline-offset: 4px; }
 .dependency-workflow-symbols { display: flex; align-items: center; justify-content: center; gap: 17px; pointer-events: none; }
 .dependency-workflow-symbol { display: block; width: 42px; height: 42px; object-fit: contain; }
@@ -46,7 +49,9 @@
 .dependency-canvas .dependency-port.connectingto:not(.valid) { outline: 3px solid #cd5362; outline-offset: 4px; }
 .dependency-canvas .react-flow__edge { cursor: pointer; }
 .dependency-canvas .react-flow__node.dragging { opacity: .7; }
-.dependency-note { width: 100%; height: 100%; padding: 12px 18px; border: 1px solid color-mix(in srgb, var(--note-color) 28%, #a9c2b54d); border-radius: 6px; background: color-mix(in srgb, var(--note-color) 11%, transparent); }
+.dependency-note { width: 100%; height: 100%; padding: 12px 18px; border: 1px solid color-mix(in srgb, var(--note-color) 28%, #a9c2b54d); border-radius: 16px; background: color-mix(in srgb, var(--note-color) 11%, transparent); }
+/* Override the theme's generic square-corner rule for note surfaces. */
+.corona-preview .dependency-canvas .dependency-note { border-radius: 16px !important; }
 .react-flow__node-note.selected .dependency-note { border-color: color-mix(in srgb, var(--note-color) 65%, #658f7f); }
 .dependency-note-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none; }
 .dependency-note-heading:hover { background: transparent; }

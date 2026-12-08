@@ -25,7 +25,7 @@ export default function DependencyWorkflowNode({ data }) {
       event.preventDefault(); event.stopPropagation(); event.currentTarget.click()
     }
   }
-  return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}`} title={`${data.label}\n${data.status.label}`}>
+  return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}${data.enabled === false ? ' is-disabled' : ''}`} title={`${data.label}\n${data.status.label}${data.enabled === false ? '\nWorkflow disabled' : ''}`}>
     <div className={`dependency-workflow-tile workflow-flow-group-icon${kinds.length > 1 ? ' is-mixed' : ''}`} style={{ width: dependencyTileWidth(data.technologies) }}>
       {data.inputs.map(input => <Handle key={input.port} id={`in-${input.port}`} type="target" position={Position.Left}
         className="workflow-flow-handle visible dependency-port dependency-port-input" style={{ top: '50%', background: input.color }}
