@@ -1064,8 +1064,16 @@ test('right-click runs either saved scope directly without a plan dialog or movi
 
 test('right-click recovers failed jobs with the current token without showing the recovery plan', async ({ page }) => {
   const state = await actionFixture(page, { run: { status: 'FAILED', recoveryPlan: { cascadeId: 'failed-plan', nodeId: 'failed-node' } } })
+  const menu = await workflowMenu(page)
+  // Selection opens the inspector and may pan the workflow into view. Recovery
+  // itself must preserve that selected viewport and all workflow positions.
+  await expect(page.getByRole('region', { name: 'Details for Child', exact: true })).toBeVisible()
+  await expect.poll(async () => {
+    const card = await node(page, 'child').boundingBox(), area = await page.locator('.dependency-canvas').boundingBox()
+    return card.y + card.height <= area.y + area.height
+  }).toBe(true)
   const before = await canvasState(page)
-  await (await workflowMenu(page)).getByRole('button', { name: 'Recover this workflow', exact: true }).click()
+  await menu.getByRole('button', { name: 'Recover this workflow', exact: true }).click()
   await expect(page.locator('.od-message')).toContainText('Child recovery queued')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.actions).toEqual([
