@@ -1,4 +1,4 @@
--- TST app promotion; only the app image and digest change.
+-- TST/ACC app promotion; only the app image and digest change.
 USE ROLE KUMO_ADMIN;
 ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION $$
 {
@@ -6,8 +6,8 @@ ALTER SERVICE KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE FROM SPECIFICATION $$
     "containers": [
       {
         "name": "monitor",
-        "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-265-1-f82887303ee1",
-        "sha256": "@sha256:67dee17f2c137e9db2c553f0e8c195d3cc8fdebe74d0305caf235b8f6dc367db",
+        "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-268-1-1bedbc4d3913",
+        "sha256": "@sha256:4d5756d5897c93b962533a81058accd1b19415d104cb145529a00a7a38f4cf49",
         "env": {
           "KUMO_ENVIRONMENT_TABLE": "KUMO_TST.MONITOR_META.APPLICATION_PARAMETERS",
           "KUMO_ENV": "TST",
