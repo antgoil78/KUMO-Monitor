@@ -1,5 +1,41 @@
 import { dagExecution, dagTone } from './workflowDag.js'
 
+// Only direct neighbours of visible worksheet members become references. Do
+// not recursively expand them or turn hidden worksheet members into references.
+export function worksheetReferences(rules, members, visible, knownIds) {
+  const references = new Set()
+  for (const rule of rules) {
+    if (visible.has(rule.workflowId) && !members.has(rule.parentId) && knownIds.has(rule.parentId)) references.add(rule.parentId)
+    if (visible.has(rule.parentId) && !members.has(rule.workflowId) && knownIds.has(rule.workflowId)) references.add(rule.workflowId)
+  }
+  return references
+}
+
+export function worksheetReferencePositions(nodes, rules, visible, references) {
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const occupied = nodes.filter(node => visible.has(node.id)).map(node => ({ ...node.position, ...node.style }))
+  const positions = new Map()
+  for (const id of [...references].sort()) {
+    const node = byId.get(id)
+    if (!node) continue
+    const anchors = []
+    for (const rule of rules) {
+      const child = byId.get(rule.workflowId), parent = byId.get(rule.parentId)
+      if (rule.parentId === id && visible.has(rule.workflowId) && child) anchors.push({ x: child.position.x - node.style.width - 100, y: child.position.y })
+      if (rule.workflowId === id && visible.has(rule.parentId) && parent) anchors.push({ x: parent.position.x + parent.style.width + 100, y: parent.position.y })
+    }
+    if (!anchors.length) continue
+    const position = { x: anchors.reduce((sum, item) => sum + item.x, 0) / anchors.length,
+      y: anchors.reduce((sum, item) => sum + item.y, 0) / anchors.length }
+    let collision
+    while ((collision = occupied.find(item => position.x < item.x + item.width && position.x + node.style.width > item.x &&
+      position.y < item.y + item.height && position.y + node.style.height > item.y))) position.y = collision.y + collision.height + 70
+    positions.set(id, position)
+    occupied.push({ ...position, ...node.style })
+  }
+  return positions
+}
+
 // Resolve assigned definitions, including disabled jobs, without using the
 // currently executing subset or unrelated jobs in the shared catalog.
 export function workflowTechnologies(rows, jobs) {

@@ -1080,6 +1080,30 @@ Existing browser layouts are offered as a draft only when no shared layout has
 been saved; save once to share them. Selection, search, zoom and focused groups
 remain personal to the current view.
 
+Named tabs split the dependency canvas into shared **Worksheets**. **All workflows**
+always contains the complete catalog. Use **+ New worksheet** and **Rename worksheet**
+to manage worksheets, **Add workflow to this worksheet** to select members, and
+the workflow's right-click **Remove workflow from this worksheet** action to remove
+a member. Each worksheet has its own Notes and workflow positions. Switching
+tabs retains drafts and each tab's current zoom; **Save changes** shares all
+worksheets with other users. Deleting a worksheet removes only its membership,
+Notes and placements. It does not delete workflows or change dependencies,
+schedules or execution scope: **Run with downstream dependencies** still uses
+the complete saved dependency graph, including workflows outside the worksheet.
+
+Direct parents and children outside a worksheet appear as gray **External dependency**
+references with dashed dependency lines. References cannot be moved, selected,
+opened, connected, edited or run. They do not become worksheet members or save
+positions; add them using **Add workflow to this worksheet** to make them editable.
+Only immediate neighbours are shown, keeping larger dependency chains compact.
+
+Click a member workflow to open the bottom **Tasks / Properties** panel. Tasks lists
+its assigned jobs, including disabled jobs, and their live run status. Select
+a job to inspect its definition and SQL/dbt command. Properties shows workflow
+settings. Live refresh keeps the selected workflow and job. Worksheets retain
+the existing shared-layout JSON format and require no additional DDL migration.
+Older clients cannot silently overwrite a layout containing worksheets.
+
 Right-click a workflow for **Run only this workflow**, **Run with downstream
 dependencies**, **Recover this workflow**, or **Enable/Disable workflow**.
 Run and Recover execute directly without opening a plan dialog. Failed-job

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LoadingState from '../components/LoadingState.jsx'
 import { api, configurationApi } from '../api.js'
 import { useConfigurationSource } from '../components/ConfigurationSource.jsx'
-import DependencyCanvas from '../components/DependencyCanvas.jsx'
+import DependencyWorkspace from '../components/DependencyWorkspace.jsx'
 import Dialog from '../components/DependencyDialog.jsx'
 import useOrchestrationMonitor, { applySubmission } from '../utils/useOrchestrationMonitor.js'
 import { dependencyActions } from '../utils/dependencyActions.js'
@@ -192,7 +192,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     <header className="od-heading"><h1>Dependency configuration</h1></header>
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
     {!catalog && feedback}
-    {catalog && layoutData && <DependencyCanvas ref={canvas} key={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} disabled={busy} initialQuery={workflowName} feedback={feedback}
+    {catalog && layoutData && <DependencyWorkspace ref={canvas} key={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} disabled={busy} initialQuery={workflowName} feedback={feedback}
       historyAction={<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button>}
       actions={<>
         <button className="button primary" type="button" disabled={busy || !dirty || (rulesDirty && errors.length > 0)} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button>

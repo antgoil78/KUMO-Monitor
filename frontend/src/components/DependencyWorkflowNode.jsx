@@ -25,12 +25,12 @@ export default function DependencyWorkflowNode({ data }) {
       event.preventDefault(); event.stopPropagation(); event.currentTarget.click()
     }
   }
-  return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}${data.enabled === false ? ' is-disabled' : ''}`} title={`${data.label}\n${data.status.label}${data.enabled === false ? '\nWorkflow disabled' : ''}`}>
+  return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}${data.enabled === false ? ' is-disabled' : ''}${data.reference ? ' is-reference' : ''}`} title={`${data.label}\n${data.reference ? 'Outside this worksheet · Read-only dependency' : data.status.label}${!data.reference && data.enabled === false ? '\nWorkflow disabled' : ''}`}>
     <div className={`dependency-workflow-tile workflow-flow-group-icon${kinds.length > 1 ? ' is-mixed' : ''}`} style={{ width: dependencyTileWidth(data.technologies) }}>
       {data.inputs.map(input => <Handle key={input.port} id={`in-${input.port}`} type="target" position={Position.Left}
         className="workflow-flow-handle visible dependency-port dependency-port-input" style={{ top: '50%', background: input.color }}
-        isConnectable={!data.disabled} isConnectableStart={false} title={`Dependency input for ${data.label}`} aria-label={`Dependency input for ${data.label}`}
-        role="button" tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
+        isConnectable={!data.disabled} isConnectableStart={false} isConnectableEnd={!data.disabled} title={`Dependency input for ${data.label}`} aria-label={`Dependency input for ${data.label}`}
+        role={data.reference ? undefined : 'button'} aria-hidden={data.reference || undefined} tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
       <div className="dependency-workflow-symbols">
         {kinds.map(kind => kind === 'WORKFLOW' ? <span className="dependency-workflow-symbol" key={kind} role="img" aria-label="Workflow"><WorkflowSymbol /></span>
           : <img className="dependency-workflow-symbol" key={kind} src={`/brand/${kind === 'DBT' ? 'dbt' : 'snowflake'}.svg`} alt={kind === 'DBT' ? 'DBT' : 'Snowflake'} draggable="false" />)}
@@ -39,9 +39,10 @@ export default function DependencyWorkflowNode({ data }) {
         className={`workflow-flow-handle visible dependency-port dependency-port-${output.port}`} style={{ top: `${25 + index * 25}%`, background: output.color }}
         isConnectable={!data.disabled} isConnectableStart={!data.disabled} isConnectableEnd={false}
         title={`${output.label} output for ${data.label}`} aria-label={`${output.label} output for ${data.label}`}
-        role="button" tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
-      <RunIndicator status={data.status} />
+        role={data.reference ? undefined : 'button'} aria-hidden={data.reference || undefined} tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
+      {!data.reference && <RunIndicator status={data.status} />}
     </div>
     <strong className="dependency-workflow-name" title={data.label}>{data.label}</strong>
+    {data.reference && <small className="dependency-reference-label">External dependency</small>}
   </div>
 }

@@ -1,0 +1,69 @@
+.dependency-workspace { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.dependency-view-bar { display: flex; flex: 0 0 auto; align-items: stretch; min-height: 38px; border: 1px solid #b6d2c7; border-bottom: 0; background: #88aaa2; }
+.dependency-view-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }
+.dependency-view-tab { display: flex; flex: 0 0 auto; max-width: 270px; border-right: 1px solid #789990; }
+.dependency-view-bar button { border: 0; border-radius: 0; background: transparent; color: #234f43; cursor: pointer; font: inherit; font-size: 12px; }
+.dependency-view-bar button:hover { background: #ffffff38; }
+.dependency-view-tab.is-active { background: #fff; box-shadow: inset 0 -2px #4e967e; }
+.dependency-view-tab [role="tab"] { min-width: 90px; padding: 9px 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.dependency-view-tab .dependency-view-close { padding: 0 11px; font-size: 18px; color: #57776b; }
+.dependency-view-controls { display: flex; flex-shrink: 0; align-items: center; gap: 2px; padding: 3px 5px; }
+.dependency-view-controls button { padding: 7px 9px; white-space: nowrap; }
+.dependency-view-bar button:disabled { opacity: .5; cursor: default; }
+.dependency-view-picker { max-height: min(45dvh, 360px); overflow-y: auto; margin: 16px 0; padding: 0 5px; }
+.dependency-view-picker .od-check { padding: 8px; margin: 0; border-bottom: 1px solid #363b48; }
+.dependency-workspace .dependency-canvas { border-radius: 0 !important; }
+.dependency-inspector { display: flex; flex: 0 0 245px; flex-direction: column; min-height: 0; max-height: 42%; border: 1px solid #b6d2c7; border-top: 0; background: #fff; color: #34594c; }
+.dependency-inspector-bar { display: flex; flex: 0 0 auto; align-items: center; min-height: 37px; gap: 14px; border-bottom: 1px solid #dfe9e3; }
+.dependency-inspector-tabs { display: flex; align-self: stretch; }
+.dependency-inspector button { color: #34594c; cursor: pointer; font: inherit; font-size: 12px; }
+.dependency-inspector-tabs button { padding: 9px 18px; border: 0; border-right: 1px solid #e6ede8; border-radius: 0; background: #fff; color: #7d8e86; }
+.dependency-inspector-tabs button[aria-selected="true"] { background: #edf4f0; box-shadow: inset 0 -2px #4e967e; color: #285447; font-weight: 600; }
+.dependency-inspector-bar > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
+.dependency-inspector-bar > .dependency-detail-status { margin-left: auto; }
+.dependency-inspector .dependency-inspector-close { margin: 0 8px 0 0; padding: 0 7px; border: 0; background: transparent; font-size: 21px; }
+.dependency-inspector-content { flex: 1; min-height: 0; overflow: auto; }
+.dependency-task-content { display: flex; min-height: 100%; }
+.dependency-task-list { flex: 1; min-width: 0; }
+.dependency-task-list table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dependency-task-list :is(th, td) { padding: 7px 16px; border-bottom: 1px solid #e6ede8; text-align: left; }
+.dependency-task-list th { position: sticky; top: 0; background: #f6f9f7; font-size: 11px; font-weight: 500; color: #778c81; }
+.dependency-task-list td:first-child { width: 45%; }
+.dependency-task-list button { width: 100%; padding: 0; border: 0; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.dependency-task-list tr:is(:hover, .is-selected) { background: #edf4f0; }
+.dependency-task-list tbody tr { cursor: pointer; }
+/* The canvas inspector keeps its light palette inside the dark app theme. */
+.corona-preview .dependency-inspector table th { background: #f6f9f7 !important; color: #647d70 !important; border-color: #e6ede8 !important; }
+.corona-preview .dependency-inspector table td { color: #34594c; border-color: #e6ede8 !important; }
+.corona-preview .dependency-inspector table tbody tr:hover { background: #edf4f0; }
+.dependency-detail-status { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; color: #73877b; font-size: 11px; white-space: nowrap; }
+.dependency-detail-status i { width: 8px; height: 8px; border-radius: 50%; background: #8ca498; }
+.dependency-detail-status.is-success i { background: #67b99b; }
+.dependency-detail-status.is-failed i { background: #cc5362; }
+.dependency-detail-status.is-warning i, .dependency-detail-status.is-waiting i { background: #bd8c35; }
+.dependency-detail-status.is-running i { border: 2px solid #8cc9b7; border-top-color: transparent; background: transparent; animation: dependency-run-spin 1s linear infinite; }
+.dependency-properties { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; margin: 0; padding: 16px; font-size: 12px; }
+.dependency-properties div { min-width: 0; }
+.dependency-properties dt { margin-bottom: 3px; color: #7a8e82; font-size: 11px; }
+.dependency-properties dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dependency-job-details { flex: 0 0 44%; min-width: 0; padding: 14px 16px; border-left: 1px solid #dfe9e3; background: #f7faf8; }
+.dependency-job-details > strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.dependency-job-details .dependency-properties { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding: 14px 0; }
+.dependency-job-details h4 { margin: 0 0 8px; font-size: 11px; font-weight: 500; color: #7a8e82; }
+.dependency-job-details pre { margin: 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #dce8df; border-radius: 4px; background: #eef4f0; color: #34594c; font: 11px/1.6 ui-monospace, monospace; }
+.dependency-detail-empty { margin: 16px; font-size: 12px; color: #7a8e82; }
+@media (max-width: 900px) {
+  .dependency-view-bar { flex-wrap: wrap; }
+  .dependency-view-tabs { flex-basis: 100%; }
+  .dependency-view-controls { min-width: 0; max-width: 100%; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+}
+@media (max-width: 600px) {
+  .dependency-inspector { flex-basis: 220px; }
+  .dependency-inspector-bar { gap: 5px; flex-wrap: wrap; }
+  .dependency-inspector-tabs button { padding: 8px 12px; }
+  .dependency-inspector-bar > strong { flex: 1; }
+  .dependency-inspector-bar > .dependency-detail-status { display: none; }
+  .dependency-task-content { flex-direction: column; }
+  .dependency-job-details { border: 0; border-top: 1px solid #dfe9e3; }
+  .dependency-task-list :is(th, td) { padding: 7px 9px; }
+}

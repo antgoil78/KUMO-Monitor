@@ -84,3 +84,12 @@
 .od-parent-summary li { margin: 5px 0; }
 
 @media (max-width: 900px) { .dependency-toolbar { flex-wrap: wrap; gap: 8px; } .dependency-search { flex: 1 0 100%; } .dependency-toolbar-actions { width: 100%; margin: 0; overflow-x: auto; } }
+
+.dependency-workflow.is-reference { color: #7d8883; cursor: default; }
+.dependency-canvas .dependency-workflow.is-reference .dependency-workflow-tile { border-color: #b6c0bb; background: #e6ece8; box-shadow: none; }
+.dependency-workflow.is-reference .dependency-workflow-symbols { filter: grayscale(1); opacity: .48; }
+.dependency-workflow.is-reference .dependency-workflow-name { margin-top: 10px; color: #7d8883; font-size: 12px; }
+.dependency-reference-label { margin-top: 3px; color: #7d8883; font-size: 10px; }
+.dependency-canvas .dependency-workflow.is-reference .dependency-port { background: #b1b8b5 !important; box-shadow: 0 0 0 1px #b1b8b5; cursor: default; }
+.dependency-canvas .dependency-workflow.is-reference .dependency-port:hover { outline: none; }
+.dependency-canvas .dependency-reference-edge { cursor: default; }

@@ -42,7 +42,7 @@ export default function DependencyNote({ data, selected }) {
       <span><svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.3" /><circle cx="9" cy="4" r="1.3" /><circle cx="3" cy="9" r="1.3" /><circle cx="9" cy="9" r="1.3" /><circle cx="3" cy="14" r="1.3" /><circle cx="9" cy="14" r="1.3" /></svg>Drag to move</span>
       <div className="dependency-note-actions nodrag nowheel" onKeyDown={event => event.stopPropagation()}>
         <button type="button" aria-label="Edit Note" title="Edit Note" disabled={data.disabled} onClick={data.onEdit}><ActionIcon name="edit" /></button>
-        <button type="button" aria-label="Remove note" title="Remove note" disabled={data.disabled} onClick={data.onRemove}>×</button>
+        <button type="button" aria-label="Delete Note" title="Delete Note" disabled={data.disabled} onClick={data.onRemove}><ActionIcon name="trash" /></button>
       </div>
     </div>
     <div className="dependency-note-text nodrag nowheel" title={data.text}>{data.text || 'Note'}</div>
