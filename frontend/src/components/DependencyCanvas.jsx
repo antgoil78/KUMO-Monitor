@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, BaseEdge, ConnectionLineType, Controls, MarkerType, MiniMap, ReactFlow, useNodesState } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import DependencyWorkflowNode from './DependencyWorkflowNode.jsx'
-import { dependencyNodeHandles, dependencyNodeSize, dependencyWorkflowStatus, workflowTechnologies } from '../utils/dependencyWorkflow.js'
+import { dependencyNodeHandles, dependencyNodeSize, dependencyWorkflowStatus, worksheetReferences, worksheetReferencePositions, workflowTechnologies } from '../utils/dependencyWorkflow.js'
 import ActionIcon from './ActionIcon.jsx'
 import DependencyNote, { NoteDialog, noteNode, readNotes, serializeNotes } from './DependencyNote.jsx'
 import { dependencyCondition, dependencyConditions, workflowParentIssue } from '../utils/orchestrationDependencies.js'
@@ -11,7 +11,7 @@ import { dependencyScope } from '../utils/workflowDag.js'
 import '../pages/WorkflowFlow.css'
 import './DependencyCanvas.css'
 
-const nodeTypes = { workflow: DependencyWorkflowNode, note: DependencyNote }
+const nodeTypes = { workflow: DependencyWorkflowNode, reference: DependencyWorkflowNode, note: DependencyNote }
 function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, interactionWidth }) {
   const midX = (sourceX + targetX) / 2, midY = (sourceY + targetY) / 2
   // A vertex halfway along the straight path anchors the direction arrow there.
@@ -60,7 +60,8 @@ function readPositions(storageKey) {
   } catch { return new Map() }
 }
 
-export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, workflowActions, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, feedback, onAdd, onEdit }, ref) {
+export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, workflowActions, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, feedback, onAdd, onEdit,
+  viewTabs, viewId, workflowIds, membershipVersion, onAddWorkflow, onRemoveWorkflow, onInspect, initialViewport, onViewportChange }, ref) {
   const [savedPositions] = useState(() => importLocal ? readPositions(storageKey) : new Map(Object.entries(initialLayout.positions)))
   const [savedNotes] = useState(() => importLocal ? readNotes(`${storageKey}:notes`) : initialLayout.notes.map(noteNode))
   const [query, setQuery] = useState(initialQuery)
@@ -87,6 +88,23 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const viewOptions = useRef(null)
   const resultListId = useId()
   useImperativeHandle(ref, () => ({
+    getViewport: () => instance.current?.getViewport(),
+    referencePosition(id) {
+      const node = instance.current?.getNode(id)
+      return node?.type === 'reference' ? node.position : null
+    },
+    focusWorkflow: id => canvas.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }),
+    revealWorkflow(id) {
+      const flow = instance.current, element = canvas.current
+      const node = flow?.getNode(id)
+      if (!node || !element) return
+      const viewport = flow.getViewport(), { zoom } = viewport
+      const left = node.position.x * zoom + viewport.x, top = node.position.y * zoom + viewport.y
+      const width = node.style.width * zoom, height = node.style.height * zoom
+      const dx = left < 24 ? 24 - left : left + width > element.clientWidth - 24 ? element.clientWidth - 24 - left - width : 0
+      const dy = top < 24 ? 24 - top : top + height > element.clientHeight - 24 ? element.clientHeight - 24 - top - height : 0
+      if (dx || dy) flow.setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy })
+    },
     restoreLayout(value, clean = false) {
       if (clean) { firstLayout.current = true; imported.current = false; setLayoutEpoch(value => value + 1) }
       setNodes(current => [...value.notes.map(noteNode), ...layout.map(node => ({ ...current.find(item => item.id === node.id), ...node,
@@ -110,10 +128,23 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     onLayoutChange({ positions: JSON.parse(positions), notes: JSON.parse(noteSnapshot) }, first, baseline)
   }, [positions, noteSnapshot, dragging, layoutEpoch, onLayoutChange])
 
-  const results = useMemo(() => workflows.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name)), [workflows, query])
-  const matches = useMemo(() => scopeId ? dependencyScope(rules.map(row => ({ PARENT_WORKFLOW_ID: row.parentId, CHILD_WORKFLOW_ID: row.workflowId })), [scopeId])
-    : new Set(workflows.map(row => row.workflowId)), [scopeId, rules, workflows])
+  const members = useMemo(() => new Set(workflowIds || workflows.map(row => row.workflowId)), [workflowIds, workflows])
+  const results = useMemo(() => workflows.filter(row => members.has(row.workflowId) && row.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name)), [workflows, query, members])
+  const matches = useMemo(() => {
+    const connected = scopeId ? dependencyScope(rules.map(row => ({ PARENT_WORKFLOW_ID: row.parentId, CHILD_WORKFLOW_ID: row.workflowId })), [scopeId]) : members
+    return new Set(workflows.filter(row => members.has(row.workflowId) && connected.has(row.workflowId)).map(row => row.workflowId))
+  }, [scopeId, rules, workflows, members])
+  const knownIds = useMemo(() => new Set(workflows.map(row => row.workflowId)), [workflows])
+  const referenceIds = useMemo(() => workflowIds ? worksheetReferences(rules, members, matches, knownIds) : new Set(), [workflowIds, rules, members, matches, knownIds])
+  const visibleIds = new Set([...matches, ...referenceIds])
+  const referencePositions = worksheetReferencePositions(workflowNodes, rules, matches, referenceIds)
+  const firstMembership = useRef(true)
+  useEffect(() => {
+    if (firstMembership.current) { firstMembership.current = false; return }
+    setScopeId(null)
+    requestAnimationFrame(() => instance.current?.fitView({ padding: 0.15 }))
+  }, [membershipVersion])
   useEffect(() => {
     if (!searchOpen) return undefined
     function outside(event) { if (!search.current?.contains(event.target)) setSearchOpen(false) }
@@ -159,8 +190,17 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     searchInput.current?.focus()
     setQuery(workflow.name); setSearchOpen(false); setActiveResult(-1); setScopeId(null); setNotice('')
     setNodes(current => current.map(node => ({ ...node, selected: node.id === workflow.workflowId })))
+    onInspect?.(workflow.workflowId)
     const node = nodes.find(node => node.id === workflow.workflowId)
-    if (node) requestAnimationFrame(() => instance.current?.setCenter(node.position.x + node.style.width / 2, node.position.y + node.style.height / 2, { zoom: instance.current.getZoom() }))
+    if (node) requestAnimationFrame(() => {
+      const flow = instance.current, element = canvas.current
+      if (!flow || !element) return
+      // The inspector changes the available height in this same render. Use
+      // the actual canvas size rather than React Flow's previous measurement.
+      const zoom = flow.getZoom()
+      flow.setViewport({ x: element.clientWidth / 2 - (node.position.x + node.style.width / 2) * zoom,
+        y: element.clientHeight / 2 - (node.position.y + node.style.height / 2) * zoom, zoom })
+    })
   }
   function searchKey(event) {
     if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
@@ -174,10 +214,10 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   }
   function openViewOptions(event, node = null) {
     event.preventDefault(); event.stopPropagation()
-    if (disabled) return
+    if (disabled || node?.type === 'reference') return
     setSearchOpen(false)
     const workflow = node ? workflows.find(row => row.workflowId === node.id) : null
-    if (workflow) setNodes(current => current.map(item => ({ ...item, selected: item.id === node.id })))
+    if (workflow) { setNodes(current => current.map(item => ({ ...item, selected: item.id === node.id }))); onInspect?.(node.id) }
     setViewMenu({ workflow, note: node?.type === 'note' ? nodes.find(item => item.id === node.id) : null,
       x: event.clientX, y: event.clientY, trigger: event.target.closest('.react-flow__node') || searchInput.current })
   }
@@ -186,6 +226,12 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const trigger = note ? canvas.current.querySelector(`[data-id="${CSS.escape(note.id)}"]`) : searchInput.current
     trigger?.focus({ preventScroll: true })
     setViewMenu(null); setNoteDialog({ note })
+  }
+  function removeNote(id) {
+    if (disabled) return
+    setViewMenu(null)
+    setNodes(current => current.filter(node => node.id !== id || node.type !== 'note'))
+    searchInput.current?.focus({ preventScroll: true })
   }
   function addNote(values) {
     if (!instance.current) return
@@ -214,32 +260,41 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     setViewMenu(null); trigger?.focus({ preventScroll: true })
     setScopeId(workflow?.workflowId || null); setQuery(''); setSearchOpen(false); setActiveResult(-1); setNotice('')
     setNodes(current => current.map(item => ({ ...item, selected: item.id === workflow?.workflowId })))
-    const visible = workflow ? dependencyScope(rules.map(row => ({ PARENT_WORKFLOW_ID: row.parentId, CHILD_WORKFLOW_ID: row.workflowId })), [workflow.workflowId])
-      : new Set(workflows.map(row => row.workflowId))
-    requestAnimationFrame(() => instance.current?.fitView({ nodes: [...visible].map(id => ({ id })), includeHiddenNodes: true, padding: 0.15 }))
+    const visible = workflow ? new Set([...dependencyScope(rules.map(row => ({ PARENT_WORKFLOW_ID: row.parentId, CHILD_WORKFLOW_ID: row.workflowId })), [workflow.workflowId])].filter(id => members.has(id))) : members
+    const context = workflowIds ? worksheetReferences(rules, members, visible, knownIds) : []
+    requestAnimationFrame(() => instance.current?.fitView({ nodes: [...visible, ...context].map(id => ({ id })), includeHiddenNodes: true, padding: 0.15 }))
   }
   const displayedNodes = nodes.map(node => {
     if (node.type === 'note') return { ...node, draggable: !disabled, connectable: false, zIndex: node.selected ? 2 : 1, ariaLabel: `Note: ${node.data.text || 'Untitled'}`,
       data: { ...node.data, disabled,
         onEdit: () => openNoteEditor(node),
-        onRemove: () => setNodes(current => current.filter(item => item.id !== node.id)) } }
+        onRemove: () => removeNote(node.id) } }
     const workflow = workflows.find(row => row.workflowId === node.id)
     const definition = definitions?.find(row => String(row.WORKFLOW_ID) === node.id)
     const input = { port: 'input', color: '#88a99c' }
-    return { ...node, hidden: !matches.has(node.id), draggable: !disabled, zIndex: node.selected ? 12 : 11,
+    const reference = referenceIds.has(node.id)
+    return { ...node, type: reference ? 'reference' : 'workflow', position: referencePositions.get(node.id) || node.position,
+      hidden: !visibleIds.has(node.id), draggable: !disabled && !reference, selectable: !reference, focusable: !reference, connectable: !disabled && !reference,
+      selected: !reference && node.selected, zIndex: node.selected && !reference ? 12 : 11,
+      ariaLabel: reference ? `${workflow.name}: External dependency, read-only` : undefined,
+      domAttributes: { 'aria-disabled': reference || undefined, onDoubleClick: reference ? event => event.stopPropagation() : undefined,
+        onKeyDownCapture: event => { if (!reference && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) onInspect?.(node.id) } },
       data: { label: workflow.name, description: definition?.WORKFLOW_GROUP || 'Dependency configuration', tone: 'neutral',
         technologies: technologies.get(node.id) || [], status: dependencyWorkflowStatus(liveRows?.get(node.id)), enabled: definition?.IS_ENABLED ?? liveRows?.get(node.id)?.IS_ENABLED,
         dependencyEditor: true, parentCount: rules.filter(row => row.workflowId === node.id).length,
         jobCount: rows.filter(row => row.jobId && row.workflowId === node.id).length,
-        inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: Boolean(node.selected), disabled } }
+        inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: !reference && Boolean(node.selected), reference, disabled: disabled || reference } }
   })
   const edges = rules.map(row => {
     const port = rulePort(row), color = port.lineColor || port.color
+    const reference = referenceIds.has(row.parentId) || referenceIds.has(row.workflowId)
+    const visible = visibleIds.has(row.parentId) && visibleIds.has(row.workflowId) && (matches.has(row.parentId) || matches.has(row.workflowId))
     return { id: row.id, source: row.parentId, target: row.workflowId, sourceHandle: `out-${port.port}`, targetHandle: 'in-input',
-      hidden: !matches.has(row.parentId) || !matches.has(row.workflowId), type: 'straight', zIndex: 10,
-      ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. Click to edit.`,
-      domAttributes: { onKeyDown: event => { if (!disabled && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
-      style: { stroke: color, strokeWidth: 4, strokeDasharray: row.allow ? undefined : '6 4' }, markerEnd: { type: MarkerType.ArrowClosed, color } }
+      hidden: !visible, type: 'straight', zIndex: 10, selectable: !reference, focusable: !reference,
+      data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
+      ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
+      domAttributes: { onKeyDown: event => { if (!disabled && !reference && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
+      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: reference ? 0.55 : 1, strokeDasharray: reference || !row.allow ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
   })
   function placeChild(childId, parentId) {
     setNodes(current => {
@@ -258,7 +313,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     })
   }
   function connect(connection) {
-    if (disabled) return
+    if (disabled || !members.has(connection.source) || !members.has(connection.target)) return
     const port = outcomePorts.find(port => `out-${port.port}` === connection.sourceHandle)
     if (!port) return
     const issue = workflowParentIssue(rows, connection.target, connection.source)
@@ -269,6 +324,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   }
   function startConnection(_event, { nodeId, handleId }) {
     setNotice('')
+    if (!members.has(nodeId)) return
     const port = outcomePorts.find(port => `out-${port.port}` === handleId)
     setConnectionSource(port ? { nodeId, port } : null)
   }
@@ -299,10 +355,15 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       </div>
       <div className="dependency-toolbar-actions">
       {historyAction}
-      <button className="button" type="button" disabled={disabled} onClick={() => { setNodes(current => current.map(node => node.type === 'workflow' ? { ...node, position: layout.find(item => item.id === node.id)?.position || node.position } : node)); requestAnimationFrame(() => instance.current?.fitView({ padding: 0.15 })) }}>Arrange workflows</button>
+      <button className="button" type="button" disabled={disabled} onClick={() => {
+        const arranged = layoutNodes(workflows.filter(row => visibleIds.has(row.workflowId)), rules, technologies)
+        setNodes(current => current.map(node => node.type === 'workflow' && matches.has(node.id) ? { ...node, position: arranged.find(item => item.id === node.id)?.position || node.position } : node))
+        requestAnimationFrame(() => instance.current?.fitView({ padding: 0.15 }))
+      }}>Arrange workflows</button>
       {actions}
       </div>
     </div>
+    {viewTabs}
     <div className="visually-hidden" role="status" aria-live="polite">{connectionSource ? `Connect ${connectionSource.port.label.toLowerCase()} from ${workflows.find(row => row.id === connectionSource.nodeId)?.name} to a child.` : ''}</div>
     {noteDialog && <NoteDialog note={noteDialog.note} onClose={() => setNoteDialog(null)} onSave={values => {
       if (noteDialog.note) setNodes(current => current.map(node => node.id === noteDialog.note.id ? { ...node, data: { ...node.data, ...values } } : node))
@@ -313,29 +374,35 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       style={{ width: Math.min(252, window.innerWidth - 16), left: Math.max(8, Math.min(viewMenu.x, window.innerWidth - 260)), top: viewMenu.y, maxHeight: window.innerHeight - 16 }}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setViewMenu(null) }}>
       <div className="om-action-heading"><span>{viewMenu.note ? 'Note actions' : viewMenu.workflow ? 'Workflow actions' : 'Canvas actions'}</span><strong>{viewMenu.note?.data.text || viewMenu.workflow?.name || 'Dependency configuration'}</strong></div>
-      {viewMenu.workflow && <div className="om-action-section">{workflowActions?.(viewMenu.workflow).map(action => <button key={action.id} type="button" disabled={Boolean(action.reason)} title={action.reason || undefined} onClick={() => {
+      {viewMenu.workflow && <div className="om-action-section">{workflowActions?.(viewMenu.workflow).map(action => <button key={action.id} type="button" disabled={Boolean(action.reason)} title={action.reason || (workflowIds && action.id === 'runDownstream' ? 'Runs all downstream dependencies, including workflows outside this worksheet.' : undefined)} onClick={() => {
         setViewMenu(null); viewMenu.trigger?.focus({ preventScroll: true }); action.onClick()
       }}><ActionIcon name={action.icon} /><span>{action.label}</span></button>)}</div>}
-      {viewMenu.note ? <div className="om-action-section"><button type="button" onClick={() => openNoteEditor(viewMenu.note)}><ActionIcon name="edit" /><span>Edit Note</span></button></div>
-        : <div className="om-action-section"><button type="button" onClick={applyView}><ActionIcon name="dag" /><span>{viewMenu.workflow ? 'Show connected workflows' : 'Show all workflows'}</span></button></div>}
+      {onAddWorkflow && <div className="om-action-section"><button type="button" onClick={() => { setViewMenu(null); onAddWorkflow() }}><ActionIcon name="dag" /><span>Add workflow to this worksheet</span></button>
+        {viewMenu.workflow && <button type="button" onClick={() => { onRemoveWorkflow(viewMenu.workflow); setViewMenu(null) }}><ActionIcon name="from" /><span>Remove workflow from this worksheet</span></button>}</div>}
+      {viewMenu.note ? <div className="om-action-section"><button type="button" onClick={() => openNoteEditor(viewMenu.note)}><ActionIcon name="edit" /><span>Edit Note</span></button>
+        <button type="button" onClick={() => removeNote(viewMenu.note.id)}><ActionIcon name="trash" /><span>Delete Note</span></button></div>
+        : <div className="om-action-section"><button type="button" onClick={applyView}><ActionIcon name="dag" /><span>{viewMenu.workflow ? 'Show connected workflows' : workflowIds ? 'Show all workflows in this worksheet' : 'Show all workflows'}</span></button></div>}
       <div className="om-action-section"><button type="button" onClick={() => openNoteEditor()}><ActionIcon name="edit" /><span>Add Note</span></button></div>
     </div>, document.body)}
-    <div ref={canvas} className="workflow-flow-canvas dependency-canvas" aria-label="Editable workflow dependencies">
+    <div ref={canvas} id="dependency-active-view" role="tabpanel" aria-labelledby={viewId ? `dependency-tab-${viewId}` : undefined} className="workflow-flow-canvas dependency-canvas" aria-label="Editable workflow dependencies">
       <div className="dependency-canvas-notices">
         {feedback}
         {notice && <div className="dependency-canvas-feedback" role="alert">{notice}</div>}
       </div>
       <ReactFlow nodes={displayedNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange} onInit={flow => { instance.current = flow }}
+        onNodeClick={(event, node) => { if (node.type === 'workflow' && !event.target.closest('.react-flow__handle')) onInspect?.(node.id) }}
+        onMoveEnd={onViewportChange} defaultViewport={initialViewport}
         onNodeContextMenu={openViewOptions} onPaneContextMenu={event => openViewOptions(event)}
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}
-        isValidConnection={connection => !disabled && outcomePorts.some(port => `out-${port.port}` === connection.sourceHandle) && !workflowParentIssue(rows, connection.target, connection.source)}
+        isValidConnection={connection => !disabled && members.has(connection.source) && members.has(connection.target) && outcomePorts.some(port => `out-${port.port}` === connection.sourceHandle) && !workflowParentIssue(rows, connection.target, connection.source)}
         connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#000000', strokeWidth: 4 }}
-        onEdgeClick={(_event, edge) => { if (!disabled) onEdit(rules.find(row => row.id === edge.id)) }}
+        onEdgeClick={(_event, edge) => { if (!disabled && !edge.data.reference) onEdit(rules.find(row => row.id === edge.id)) }}
+        onEdgeContextMenu={(event, edge) => { if (edge.data.reference) { event.preventDefault(); event.stopPropagation() } }}
         nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false}
-        zIndexMode="manual" fitView fitViewOptions={{ padding: 0.15 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}>
+        zIndexMode="manual" fitView={!initialViewport} fitViewOptions={{ padding: 0.15 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}>
         <Background variant={BackgroundVariant.Lines} color="#d7e5df" gap={20} lineWidth={0.65} />
-        <MiniMap pannable zoomable nodeColor={node => node.type === 'note' ? node.data.color : '#82b9a8'} maskColor="rgba(225,237,230,.65)" />
+        <MiniMap pannable zoomable nodeColor={node => node.type === 'note' ? node.data.color : node.type === 'reference' ? '#b1b8b5' : '#82b9a8'} maskColor="rgba(225,237,230,.65)" />
         <Controls showInteractive={false} />
       </ReactFlow>
       {!matches.size && <div className="dependency-canvas-empty">No workflows to display.</div>}

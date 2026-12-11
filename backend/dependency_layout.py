@@ -42,8 +42,41 @@ def validate(body):
     if isinstance(revision, bool) or not isinstance(revision, int) or not 0 <= revision < 2**53:
         raise ValueError('A nonnegative layout revision is required')
     layout = body['layout']
-    if not isinstance(layout, dict) or set(layout) != {'positions', 'notes'}:
-        raise ValueError('Layout requires positions and notes')
+    if not isinstance(layout, dict) or set(layout) not in ({'positions', 'notes'}, {'positions', 'notes', 'views'}):
+        raise ValueError('Layout requires positions, notes and optional views')
+    result = validate_canvas({key: layout[key] for key in ('positions', 'notes')})
+    if 'views' in layout:
+        views = layout['views']
+        if not isinstance(views, list) or len(views) > 100:
+            raise ValueError('Layout supports up to 100 named worksheets')
+        normalized, ids, names = [], set(), {'all workflows'}
+        for view in views:
+            if not isinstance(view, dict) or set(view) != {'id', 'name', 'workflowIds', 'positions', 'notes'}:
+                raise ValueError('Worksheets require id, name, workflowIds, positions and notes')
+            key = identifier(view['id'])
+            name = view['name'].strip() if isinstance(view['name'], str) else ''
+            if not key.startswith('view:') or key in ids:
+                raise ValueError('Worksheet IDs must be unique and start with view:')
+            if not 1 <= len(name) <= 80 or name.casefold() in names:
+                raise ValueError('Worksheet names must be unique and contain 1–80 characters')
+            members = view['workflowIds']
+            if not isinstance(members, list) or len(members) > 10000:
+                raise ValueError('Worksheets support up to 10000 workflows')
+            members = [identifier(member) for member in members]
+            if len(set(members)) != len(members):
+                raise ValueError('Worksheet workflows must be unique')
+            canvas = validate_canvas({field: view[field] for field in ('positions', 'notes')})
+            if set(canvas['positions']) - set(members):
+                raise ValueError('Worksheet positions must belong to workflows in that worksheet')
+            normalized.append(dict(id=key, name=name, workflowIds=members, **canvas))
+            ids.add(key); names.add(name.casefold())
+        result['views'] = normalized
+    if len(json.dumps(result).encode()) > 2000000:
+        raise ValueError('Layout is too large')
+    return revision, result
+
+
+def validate_canvas(layout):
     positions, notes = layout['positions'], layout['notes']
     if not isinstance(positions, dict) or len(positions) > 10000 or not isinstance(notes, list) or len(notes) > 1000:
         raise ValueError('Layout supports up to 10000 objects and 1000 notes')
@@ -62,10 +95,7 @@ def validate(body):
         normalized.append(dict(id=key, position=position(note['position']), width=number(note['width'], 240, 100000),
                                height=number(note['height'], 160, 100000), text=note['text'], color=note['color']))
         ids.add(key)
-    result = dict(positions=positions, notes=normalized)
-    if len(json.dumps(result).encode()) > 2000000:
-        raise ValueError('Layout is too large')
-    return revision, result
+    return dict(positions=positions, notes=normalized)
 
 
 def _parameters():
@@ -89,6 +119,7 @@ def save_snowflake(body):
         current = read_snowflake()
         if current['revision'] != revision:
             raise LayoutConflict(CONFLICT_MESSAGE)
+        preserve_views(current['layout'], layout)
         result = dict(ok=True, revision=revision + 1, layout=layout)
         params = dict(_parameters(), value=json.dumps(dict(revision=result['revision'], layout=layout)))
         if revision:
@@ -104,3 +135,8 @@ def save_snowflake(body):
     except Exception:
         sf.execute_service('ROLLBACK')
         raise
+
+
+def preserve_views(current, incoming):
+    if current.get('views') and 'views' not in incoming:
+        raise LayoutConflict('This shared layout contains named worksheets. Refresh the app before saving again.')

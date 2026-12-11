@@ -21,7 +21,43 @@ def draft(revision=0):
         text='Daily workflows\nShared group', color='#7ba7e1')]))
 
 
+def views_draft(revision=0):
+    body = draft(revision)
+    body['layout']['views'] = [dict(id='view:daily', name='Daily load', workflowIds=['workflow'],
+        positions={'workflow': dict(x=300, y=40)}, notes=draft()['layout']['notes'])]
+    return body
+
+
 class ValidationTests(unittest.TestCase):
+    def test_views_have_independent_layouts_and_validate_membership_names_and_bounds(self):
+        body = views_draft()
+        self.assertEqual(layout.validate(body), (0, body['layout']))
+        invalid = [dict(id='all'), dict(name='ALL WORKFLOWS'), dict(name=' '), dict(name='a' * 81),
+                   dict(workflowIds=['workflow', 'workflow']), dict(workflowIds=[None]), dict(workflowIds=[]),
+                   dict(notes=[dict(draft()['layout']['notes'][0], color='#ffffff')])]
+        for change in invalid:
+            body = views_draft(); body['layout']['views'][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError): layout.validate(body)
+        for change in [dict(id='view:daily', name='Other'), dict(id='view:other', name=' DAILY LOAD ')]:
+            body = views_draft(); body['layout']['views'].append(dict(body['layout']['views'][0], **change))
+            with self.subTest(change=change), self.assertRaises(ValueError): layout.validate(body)
+        body = views_draft(); body['layout']['views'][0]['name'] = ' Daily load '
+        self.assertEqual(layout.validate(body)[1]['views'][0]['name'], 'Daily load')
+        body = views_draft(); body['layout']['views'] *= 101
+        with self.assertRaises(ValueError): layout.validate(body)
+
+    @patch('orchestration_configuration.lock_configuration')
+    @patch('dependency_layout.sf.execute_service')
+    @patch('dependency_layout.sf.query_one_service')
+    def test_snowflake_named_views_roundtrip_and_old_clients_cannot_remove_them(self, query, execute, lock):
+        query.return_value = {}
+        saved = layout.save_snowflake(views_draft())
+        query.return_value = dict(PARAMETER_VALUE=json.dumps({key: saved[key] for key in ('revision', 'layout')}))
+        self.assertEqual(layout.read_snowflake(), saved)
+        with self.assertRaises(layout.LayoutConflict): layout.save_snowflake(draft(1))
+        deleted = views_draft(1); deleted['layout']['views'] = []
+        self.assertEqual(layout.save_snowflake(deleted)['layout']['views'], [])
+
     def test_roundtrip_preserves_text_color_coordinates_and_dimensions(self):
         self.assertEqual(layout.validate(draft()), (0, draft()['layout']))
         self.assertEqual(layout.validate(dict(revision=1, layout=dict(positions={}, notes=[]))), (1, dict(positions={}, notes=[])))
@@ -100,6 +136,18 @@ class PostgresTests(unittest.TestCase):
                 except layout.LayoutConflict: return 'CONFLICT'
             with ThreadPoolExecutor(max_workers=2) as pool: results = list(pool.map(save, ['ALICE', 'BOB']))
             self.assertCountEqual(results, [revision + 1, 'CONFLICT'])
+
+    def test_named_views_survive_restart_and_protect_against_stale_and_legacy_clients(self):
+        saved = self.service.save(views_draft(), 'ALICE')
+        second = Layout(Store(self.store.settings))
+        self.assertEqual(second.read(), saved)
+        with self.assertRaises(layout.LayoutConflict): second.save(views_draft(), 'BOB')
+        with self.assertRaises(layout.LayoutConflict): second.save(draft(1), 'OLD_CLIENT')
+        self.assertEqual(second.read(), saved)
+        renamed = views_draft(1); renamed['layout']['views'][0]['name'] = 'Renamed'
+        self.assertEqual(second.save(renamed, 'BOB')['layout']['views'][0]['name'], 'Renamed')
+        deleted = views_draft(2); deleted['layout']['views'] = []
+        self.assertEqual(second.save(deleted, 'BOB')['layout']['views'], [])
 
     def test_api_roundtrip_and_conflict_status_across_users(self):
         from flask import Flask, request
