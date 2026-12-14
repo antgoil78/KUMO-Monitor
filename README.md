@@ -1097,10 +1097,19 @@ opened, connected, edited or run. They do not become worksheet members or save
 positions; add them using **Add workflow to this worksheet** to make them editable.
 Only immediate neighbours are shown, keeping larger dependency chains compact.
 
-Click a member workflow to open the bottom **Tasks / Properties** panel. Tasks lists
-its assigned jobs, including disabled jobs, and their live run status. Select
-a job to inspect its definition and SQL/dbt command. Properties shows workflow
-settings. Live refresh keeps the selected workflow and job. Worksheets retain
+Click a member workflow to open the bottom **Tasks / Properties / Execution plans**
+panel. Tasks lists its assigned jobs, including disabled jobs, and their live run
+status. For active execution plans, each job has one row per plan with that plan's
+job status and full execution plan ID. Completed jobs remain in their row until
+the entire plan finishes. Click an ID to open that exact saved plan inline.
+Select a job to inspect its definition and SQL/dbt command. Properties
+shows workflow settings. Execution plans uses the full panel width for the
+selected saved plan's workflow/job snapshot and recorded decisions. Open a plan
+from its ID in Tasks; opening the tab directly shows the latest saved plan that
+contains this workflow, including plans started elsewhere. Active plans update
+live; leaving the tab stops its plan reads. This is read-only and available for
+the PostgreSQL engine.
+Live refresh keeps the selected workflow and job. Worksheets retain
 the existing shared-layout JSON format and require no additional DDL migration.
 Older clients cannot silently overwrite a layout containing worksheets.
 

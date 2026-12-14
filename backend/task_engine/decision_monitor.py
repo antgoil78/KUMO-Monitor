@@ -45,6 +45,11 @@ class DecisionMonitor:
                 (SELECT 1 FROM jsonb_array_elements(c.snapshot->'nodes') n
                  WHERE n->>'name' ILIKE %s OR n->>'group' ILIKE %s))""")
             params.extend(['%' + search + '%'] * 4)
+        if args.get('workflowId'):
+            workflow_id = str(uuid.UUID(str(args['workflowId'])))
+            clauses.append("""EXISTS (SELECT 1 FROM jsonb_each_text(c.snapshot->'workflowIds') w
+                WHERE w.value=%s)""")
+            params.append(workflow_id)
         if args.get('before'):
             before = uuid.UUID(str(args['before']))
             clauses.append('''(c.created_at,c.id)<(SELECT created_at,id

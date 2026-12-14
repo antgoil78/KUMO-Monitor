@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../api.js'
 import EditorDialog from './EditorDialog.jsx'
 import LoadingState from './LoadingState.jsx'
@@ -12,7 +12,7 @@ const date = value => value ? formatDateTimeSeconds(value) : '—'
 
 const activePlan = value => value.plan.active
 
-function useRead(load, interval, pollWhen) {
+export function useRead(load, interval, pollWhen) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
   useEffect(() => {
@@ -67,7 +67,8 @@ function DecisionDetails({ item, names }) {
   </details>
 }
 
-export default function ExecutionPlanDialog({ planId, initialTab = 'plan', onClose }) {
+export function ExecutionPlanDetails({ planId, initialTab = 'plan', onClose }) {
+  const id = useId()
   const [tab, setTab] = useState(initialTab)
   const [decisionCursors, setDecisionCursors] = useState(['']), [decisionPage, setDecisionPage] = useState(0)
   const [workflow, setWorkflow] = useState(''), [live, setLive] = useState(true)
@@ -79,14 +80,13 @@ export default function ExecutionPlanDialog({ planId, initialTab = 'plan', onClo
   const names = Object.fromEntries((plan?.nodes || []).flatMap(node => [[node.key, node.name], ...node.parents.map(parent => [parent.key, parent.name])]))
   const olderDecisions = () => { setDecisionCursors(previous => [...previous.slice(0, decisionPage + 1), decisions.data.nextCursor]); setDecisionPage(page => page + 1) }
 
-  return <EditorDialog title="Execution plan details" onClose={onClose}>
-    <div className="vision-modal execution-plan-dialog">
-      <div className="modal-header dm-dialog-header">
+  return <div className="execution-plan-details">
+      <div className={onClose ? 'modal-header dm-dialog-header' : 'dm-dialog-header'}>
         <h2>Execution plan</h2>
         <div className="dm-dialog-actions">
           <label className="dm-live"><input type="checkbox" checked={live} onChange={event => setLive(event.target.checked)} />Live</label>
           <button className="button" type="button" onClick={() => { detail.refresh(); decisions.refresh() }}>Refresh</button>
-          <button className="button" type="button" onClick={onClose} aria-label="Close execution plan">Close ×</button>
+          {onClose && <button className="button" type="button" onClick={onClose} aria-label="Close execution plan">Close ×</button>}
         </div>
       </div>
       <div className="dm-dialog-body">
@@ -100,11 +100,11 @@ export default function ExecutionPlanDialog({ planId, initialTab = 'plan', onClo
           {plan.jobRecovery && <p className="dm-notice">Job recovery: {plan.jobRecovery.retainedCount} successful jobs retained from their original executions. {plan.jobRecovery.executeCount} jobs selected for execution.</p>}
 
           <div className="dm-tabs" role="tablist" aria-label="Plan details">
-            <button type="button" id="execution-plan-tab" role="tab" aria-selected={tab === 'plan'} aria-controls="execution-plan-panel" tabIndex={tab === 'plan' ? 0 : -1} onClick={() => setTab('plan')} onKeyDown={event => { if (['ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); setTab('history'); document.getElementById('decision-history-tab')?.focus() } }}>Execution plan</button>
-            <button type="button" id="decision-history-tab" role="tab" aria-selected={tab === 'history'} aria-controls="decision-history-panel" tabIndex={tab === 'history' ? 0 : -1} onClick={() => setTab('history')} onKeyDown={event => { if (['ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); setTab('plan'); document.getElementById('execution-plan-tab')?.focus() } }}>Decision history</button>
+            <button type="button" id={`${id}-execution-plan-tab`} role="tab" aria-selected={tab === 'plan'} aria-controls={`${id}-execution-plan-panel`} tabIndex={tab === 'plan' ? 0 : -1} onClick={() => setTab('plan')} onKeyDown={event => { if (['ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); setTab('history'); document.getElementById(`${id}-decision-history-tab`)?.focus() } }}>Execution plan</button>
+            <button type="button" id={`${id}-decision-history-tab`} role="tab" aria-selected={tab === 'history'} aria-controls={`${id}-decision-history-panel`} tabIndex={tab === 'history' ? 0 : -1} onClick={() => setTab('history')} onKeyDown={event => { if (['ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); setTab('plan'); document.getElementById(`${id}-execution-plan-tab`)?.focus() } }}>Decision history</button>
           </div>
-          {tab === 'plan' ? <div role="tabpanel" id="execution-plan-panel" aria-labelledby="execution-plan-tab"><WorkflowRunPlan plan={plan} actual /></div>
-            : <div role="tabpanel" id="decision-history-panel" aria-labelledby="decision-history-tab">
+          {tab === 'plan' ? <div role="tabpanel" id={`${id}-execution-plan-panel`} aria-labelledby={`${id}-execution-plan-tab`}><WorkflowRunPlan plan={plan} actual /></div>
+            : <div role="tabpanel" id={`${id}-decision-history-panel`} aria-labelledby={`${id}-decision-history-tab`}>
           <section className="dm-decisions" aria-label="Decision history">
             <div className="dm-decision-toolbar"><h2>Decision history</h2><select className="status-select" aria-label="Filter decisions by workflow" value={workflow} onChange={event => { setWorkflow(event.target.value); setDecisionPage(0); setDecisionCursors(['']) }}><option value="">All workflows</option>{plan.nodes.map(node => <option key={node.key} value={node.key}>{node.name}</option>)}</select></div>
             <p className="dm-help">Newest first. Expand a decision for the recorded parent results, timestamp comparisons and overlap checks.{workflow && ' Plan-wide decisions are included.'}{decisionPage > 0 && ' Viewing an older page; select Latest decisions for live updates.'}</p>
@@ -119,6 +119,11 @@ export default function ExecutionPlanDialog({ planId, initialTab = 'plan', onClo
             </div>}
         </>}
       </div>
-    </div>
+  </div>
+}
+
+export default function ExecutionPlanDialog({ planId, initialTab = 'plan', onClose }) {
+  return <EditorDialog title="Execution plan details" onClose={onClose}>
+    <div className="vision-modal execution-plan-dialog"><ExecutionPlanDetails key={planId} planId={planId} initialTab={initialTab} onClose={onClose} /></div>
   </EditorDialog>
 }

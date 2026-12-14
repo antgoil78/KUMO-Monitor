@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Background, BackgroundVariant, BaseEdge, ConnectionLineType, Controls, MarkerType, MiniMap, ReactFlow, useNodesState } from '@xyflow/react'
+import { Background, BackgroundVariant, BaseEdge, ConnectionLineType, Controls, MarkerType, MiniMap, ReactFlow, useNodesState, useStoreApi } from '@xyflow/react'
 import dagre from '@dagrejs/dagre'
 import DependencyWorkflowNode from './DependencyWorkflowNode.jsx'
 import { dependencyNodeHandles, dependencyNodeSize, dependencyWorkflowStatus, worksheetReferences, worksheetReferencePositions, workflowTechnologies } from '../utils/dependencyWorkflow.js'
@@ -12,6 +12,33 @@ import '../pages/WorkflowFlow.css'
 import './DependencyCanvas.css'
 
 const nodeTypes = { workflow: DependencyWorkflowNode, reference: DependencyWorkflowNode, note: DependencyNote }
+
+function ConnectionCancellation({ canvas, disabled, onCancel }) {
+  const store = useStoreApi()
+  useEffect(() => {
+    function cancel() {
+      if (!store.getState().connectionClickStartHandle) return
+      // React Flow keeps click-to-connect state separately from drag state.
+      // Clear both so output handles become available for the next attempt.
+      store.setState({ connectionClickStartHandle: null })
+      store.getState().cancelConnection()
+      onCancel(null)
+    }
+    function pointerDown(event) {
+      const handle = event.target.closest?.('.react-flow__handle')
+      if (event.button !== 0 || !handle || !canvas.current?.contains(handle)) cancel()
+    }
+    function keyDown(event) { if (event.key === 'Escape') cancel() }
+    if (disabled) cancel()
+    document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('keydown', keyDown)
+    return () => {
+      document.removeEventListener('pointerdown', pointerDown, true)
+      document.removeEventListener('keydown', keyDown)
+    }
+  }, [canvas, disabled, onCancel, store])
+  return null
+}
 function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, interactionWidth }) {
   const midX = (sourceX + targetX) / 2, midY = (sourceY + targetY) / 2
   // A vertex halfway along the straight path anchors the direction arrow there.
@@ -401,6 +428,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onEdgeContextMenu={(event, edge) => { if (edge.data.reference) { event.preventDefault(); event.stopPropagation() } }}
         nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false}
         zIndexMode="manual" fitView={!initialViewport} fitViewOptions={{ padding: 0.15 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}>
+        <ConnectionCancellation canvas={canvas} disabled={disabled} onCancel={setConnectionSource} />
         <Background variant={BackgroundVariant.Lines} color="#d7e5df" gap={20} lineWidth={0.65} />
         <MiniMap pannable zoomable nodeColor={node => node.type === 'note' ? node.data.color : node.type === 'reference' ? '#b1b8b5' : '#82b9a8'} maskColor="rgba(225,237,230,.65)" />
         <Controls showInteractive={false} />

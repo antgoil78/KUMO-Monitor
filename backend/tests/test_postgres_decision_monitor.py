@@ -70,6 +70,23 @@ class DecisionMonitorTests(unittest.TestCase):
         join = next(n for n in plan['nodes'] if n['name'] == 'WF4')
         self.assertEqual({p['name']:p['inPlan'] for p in join['parents']}, {'WF2':True,'WF3':False})
 
+    def test_workflow_filter_uses_saved_membership_including_downstream_and_excluding_external_parents(self):
+        previous = self.finish(); current = self.start('WF2')
+        service = self.service()
+        for name, expected in [('WF1', [previous]), ('WF2', [current, previous]), ('WF4', [current, previous]), ('Independent', [])]:
+            with self.subTest(workflow=name):
+                self.assertEqual([p['id'] for p in service.plans(dict(workflowId=self.ids[name]))['plans']], expected)
+        self.assertEqual(service.plans(dict(workflowId=self.ids['WF1'], status='ACTIVE'))['plans'], [])
+        self.assertEqual([p['id'] for p in service.plans(dict(workflowId=self.ids['WF4'], status='ACTIVE'))['plans']], [current])
+        first = service.plans(dict(workflowId=self.ids['WF4'], limit=1))
+        self.assertEqual(first['plans'][0]['id'], current)
+        older = service.plans(dict(workflowId=self.ids['WF4'], limit=1, before=first['nextCursor']))
+        self.assertEqual([p['id'] for p in older['plans']], [previous])
+        self.assertIsNone(older['nextCursor'])
+        self.config.workflow(self.ids['WF4'], dict(revision=1, workflowName='Renamed workflow'), 'EDITOR')
+        self.assertEqual([p['id'] for p in service.plans(dict(workflowId=self.ids['WF4']))['plans']], [current, previous])
+        self.assertEqual(service.plans(dict(workflowId=str(uuid.uuid4())))['plans'], [])
+
     def test_decisions_retain_the_exact_freshness_comparison_and_bound_plan(self):
         previous = self.finish()
         child = next(n for n in self.graphs.read(previous)['nodes'] if n['node_key'] == self.graph['definition']['workflowKeys'][self.ids['WF4']])
@@ -107,7 +124,7 @@ class DecisionMonitorTests(unittest.TestCase):
             self.assertEqual(client.get(prefix).status_code, 200)
             self.assertEqual(client.get(prefix + '/' + group).status_code, 200)
             self.assertEqual(client.get(prefix + '/' + group + '/decisions').status_code, 200)
-            for query in [dict(limit=0), dict(limit=101), dict(status='INVALID'), dict(before='bad')]:
+            for query in [dict(limit=0), dict(limit=101), dict(status='INVALID'), dict(before='bad'), dict(workflowId='bad')]:
                 self.assertEqual(client.get(prefix, query_string=query).status_code, 400)
             for query in [dict(limit='bad'), dict(before='bad'), dict(before=-1), dict(before=2**63)]:
                 self.assertEqual(client.get(prefix + '/' + group + '/decisions', query_string=query).status_code, 400)
