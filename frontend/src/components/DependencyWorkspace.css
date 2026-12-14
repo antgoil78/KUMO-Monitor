@@ -28,7 +28,7 @@
 .dependency-task-list table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .dependency-task-list :is(th, td) { padding: 7px 16px; border-bottom: 1px solid #e6ede8; text-align: left; }
 .dependency-task-list th { position: sticky; top: 0; background: #f6f9f7; font-size: 11px; font-weight: 500; color: #778c81; }
-.dependency-task-list td:first-child { width: 45%; }
+.dependency-task-list td:first-child { width: 30%; }
 .dependency-task-list button { width: 100%; padding: 0; border: 0; background: transparent; text-align: left; overflow-wrap: anywhere; }
 .dependency-task-list tr:is(:hover, .is-selected) { background: #edf4f0; }
 .dependency-task-list tbody tr { cursor: pointer; }
@@ -67,3 +67,33 @@
   .dependency-job-details { border: 0; border-top: 1px solid #dfe9e3; }
   .dependency-task-list :is(th, td) { padding: 7px 9px; }
 }
+.dependency-inspector.has-execution-plans { flex-basis: 400px; }
+.dependency-execution-plans { display: flex; height: 100%; min-width: 0; min-height: 0; }
+.dependency-plan-details { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
+.dependency-plan-details .execution-plan-details { min-width: 0; }
+.dependency-plan-details h2 { margin: 0 0 8px; font-size: 14px; }
+.dependency-plan-details .dm-dialog-header { flex-wrap: wrap; margin-bottom: 10px; }
+.dependency-plan-details .dm-live, .dependency-plan-details :is(.dm-plan-id, .dm-help, .dm-plan-header p, .form-help, .run-plan-condition, .run-plan-parents small, .run-plan-jobs, .run-plan-omitted) { color: #647d70; }
+.dependency-plan-details .dm-live input { accent-color: #4e967e; }
+.dependency-plan-details .dm-live-label { color: #4e967e; }
+.dependency-plan-details .dm-notice { background: #edf4f0; border-color: #88aaa2; }
+.dependency-plan-details .dm-tabs { border-color: #dfe9e3; }
+.dependency-plan-details .dm-tabs button[aria-selected="true"] { border-color: #4e967e; color: #285447; }
+.dependency-plan-details .run-plan { background: #f6f9f7; border-color: #dfe9e3; }
+.dependency-plan-details :is(.run-plan-entry > summary > strong, .run-plan-title > span, .dm-decision-details > summary, .dm-recorded-facts summary) { color: #34594c; }
+.dependency-plan-details .run-plan-heading:hover { background: #e6ede8; }
+.dependency-plan-details .run-plan-tree { max-height: none; }
+.dependency-plan-details :is(.run-plan-branches, .run-plan-branches > li::before) { border-color: #b6d2c7; }
+.dependency-plan-details .dm-recorded-facts pre { background: #eef4f0; color: #34594c; }
+.dependency-plan-details .dm-decision-table small { display: block; color: #647d70; }
+@media (max-width: 600px) {
+  .dependency-inspector-tabs button { padding: 8px; font-size: 11px; }
+  .dependency-inspector-tabs { flex-shrink: 0; }
+  .dependency-plan-details { padding: 10px; }
+}
+.dependency-inspector.has-execution-plans .dependency-inspector-content { overflow: hidden; }
+
+.dependency-plan-details :is(h2, h3) { color: #34594c; }
+
+.dependency-task-plan-link { color: #387c66 !important; text-decoration: underline; text-underline-offset: 3px; }
+.dependency-task-plan-link code { font-size: 11px; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
