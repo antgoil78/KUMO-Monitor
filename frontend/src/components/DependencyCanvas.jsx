@@ -97,6 +97,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const [scopeId, setScopeId] = useState(null)
   const [viewMenu, setViewMenu] = useState(null)
   const [noteDialog, setNoteDialog] = useState(null)
+  const [panningNoteId, setPanningNoteId] = useState(null)
   const disabled = externalDisabled || Boolean(noteDialog)
   const [connectionSource, setConnectionSource] = useState(null)
   const [notice, setNotice] = useState('')
@@ -179,6 +180,18 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     return () => document.removeEventListener('pointerdown', outside)
   }, [searchOpen])
   useEffect(() => { if (disabled) { setSearchOpen(false); setViewMenu(null) } }, [disabled])
+  useEffect(() => {
+    if (!panningNoteId) return
+    const finish = () => setPanningNoteId(null)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('blur', finish)
+    return () => {
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('blur', finish)
+    }
+  }, [panningNoteId])
   useLayoutEffect(() => {
     if (!viewMenu) return
     const element = viewOptions.current
@@ -292,7 +305,9 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     requestAnimationFrame(() => instance.current?.fitView({ nodes: [...visible, ...context].map(id => ({ id })), includeHiddenNodes: true, padding: 0.15 }))
   }
   const displayedNodes = nodes.map(node => {
-    if (node.type === 'note') return { ...node, draggable: !disabled, connectable: false, zIndex: node.selected ? 2 : 1, ariaLabel: `Note: ${node.data.text || 'Untitled'}`,
+    // Let background gestures reach React Flow's canvas pan handler. Only a
+    // left drag on the heading or resize control should manipulate the note.
+    if (node.type === 'note') return { ...node, draggable: !disabled && panningNoteId !== node.id, connectable: false, zIndex: node.selected ? 2 : 1, ariaLabel: `Note: ${node.data.text || 'Untitled'}`,
       data: { ...node.data, disabled,
         onEdit: () => openNoteEditor(node),
         onRemove: () => removeNote(node.id) } }
@@ -411,7 +426,13 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         : <div className="om-action-section"><button type="button" onClick={applyView}><ActionIcon name="dag" /><span>{viewMenu.workflow ? 'Show connected workflows' : workflowIds ? 'Show all workflows in this worksheet' : 'Show all workflows'}</span></button></div>}
       <div className="om-action-section"><button type="button" onClick={() => openNoteEditor()}><ActionIcon name="edit" /><span>Add Note</span></button></div>
     </div>, document.body)}
-    <div ref={canvas} id="dependency-active-view" role="tabpanel" aria-labelledby={viewId ? `dependency-tab-${viewId}` : undefined} className="workflow-flow-canvas dependency-canvas" aria-label="Editable workflow dependencies">
+    <div ref={canvas} id="dependency-active-view" role="tabpanel" aria-labelledby={viewId ? `dependency-tab-${viewId}` : undefined} className="workflow-flow-canvas dependency-canvas" aria-label="Editable workflow dependencies"
+      onPointerDownCapture={event => {
+        if (![0, 2].includes(event.button)) return
+        const note = event.target.closest('.react-flow__node-note')
+        if (!note || (event.button === 0 && event.target.closest('.dependency-note-heading, .react-flow__resize-control'))) return
+        setPanningNoteId(note.dataset.id); setViewMenu(null)
+      }}>
       <div className="dependency-canvas-notices">
         {feedback}
         {notice && <div className="dependency-canvas-feedback" role="alert">{notice}</div>}
@@ -419,14 +440,20 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       <ReactFlow nodes={displayedNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange} onInit={flow => { instance.current = flow }}
         onNodeClick={(event, node) => { if (node.type === 'workflow' && !event.target.closest('.react-flow__handle')) onInspect?.(node.id) }}
         onMoveEnd={onViewportChange} defaultViewport={initialViewport}
-        onNodeContextMenu={openViewOptions} onPaneContextMenu={event => openViewOptions(event)}
+        onNodeContextMenu={(event, node) => {
+          if (node.type === 'note') { event.preventDefault(); return }
+          openViewOptions(event, node)
+        }} onPaneContextMenu={event => {
+          const node = event.target.closest?.('.react-flow__node')
+          openViewOptions(event, node ? instance.current?.getNode(node.dataset.id) : null)
+        }}
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}
         isValidConnection={connection => !disabled && members.has(connection.source) && members.has(connection.target) && outcomePorts.some(port => `out-${port.port}` === connection.sourceHandle) && !workflowParentIssue(rows, connection.target, connection.source)}
         connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#000000', strokeWidth: 4 }}
         onEdgeClick={(_event, edge) => { if (!disabled && !edge.data.reference) onEdit(rules.find(row => row.id === edge.id)) }}
         onEdgeContextMenu={(event, edge) => { if (edge.data.reference) { event.preventDefault(); event.stopPropagation() } }}
-        nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false}
+        nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false} panOnDrag={[0, 1, 2]}
         zIndexMode="manual" fitView={!initialViewport} fitViewOptions={{ padding: 0.15 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}>
         <ConnectionCancellation canvas={canvas} disabled={disabled} onCancel={setConnectionSource} />
         <Background variant={BackgroundVariant.Lines} color="#d7e5df" gap={20} lineWidth={0.65} />
