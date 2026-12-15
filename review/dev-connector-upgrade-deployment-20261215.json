@@ -1,0 +1,67 @@
+{
+  "environment": "DEV",
+  "service": "KUMO_DEV.MONITOR_APP.KUMO_MONITOR_SERVICE",
+  "sourceCommit": "3029193fd6b75387610bbbd35f10a03814b7422b",
+  "version": "build-277-1-3029193fd6b7",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-277-1-3029193fd6b7",
+  "digest": "sha256:2b7a0b0076a050c51acd6dbbeedf7b3b4a7eb89dc8c7f3c30ee2aa7ee79b1c42",
+  "previousImage": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-274-1-35177395b7be",
+  "connectorVersion": "5.4.0",
+  "promoteQueryId": "01c916bc-020c-448a-0004-a4f2091522de",
+  "deployedAt": "2026-12-15T14:52:50.526957+00:00",
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/37",
+  "imageBuild": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/49568024225",
+  "continuousIntegration": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/49562682792",
+  "migrationRequired": false,
+  "serviceConfigurationPreserved": true,
+  "postgresServicePreserved": true,
+  "testing": {
+    "backend": 756,
+    "expectedFailures": 2,
+    "frontendUnit": 76,
+    "browser": 213
+  },
+  "verifiedAt": "2026-12-15T14:56:02.367441+00:00",
+  "verification": {
+    "ok": true,
+    "image": "build-277-1-3029193fd6b7",
+    "buildSha": "3029193fd6b75387610bbbd35f10a03814b7422b",
+    "connectorVersion": "5.4.0",
+    "pythonVersion": "3.11.13",
+    "readiness": {
+      "configuration": true,
+      "database": true,
+      "scheduler": true,
+      "schema": true,
+      "worker": true
+    },
+    "serviceOAuth": true,
+    "boundDictQuery": true,
+    "decimalDateConversion": true,
+    "asyncQuerySubmission": true,
+    "asyncQueryResult": true,
+    "sqlErrorType": true
+  },
+  "runtimeStatus": {
+    "status": "RUNNING",
+    "upgrading": "false",
+    "containers": [
+      {
+        "container_name": "monitor",
+        "status": "READY",
+        "image_name": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-277-1-3029193fd6b7",
+        "image_digest": "sha256:2b7a0b0076a050c51acd6dbbeedf7b3b4a7eb89dc8c7f3c30ee2aa7ee79b1c42",
+        "restart_count": 0
+      }
+    ]
+  },
+  "endpoints": [
+    {
+      "name": "kumo-monitor-dev-ui",
+      "port": 5000,
+      "is_public": "true",
+      "ingress_url": "mnztue-vymkbmw-ov24823.snowflakecomputing.app"
+    }
+  ],
+  "smokeServiceRemoved": true
+}
