@@ -444,8 +444,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
           if (node.type === 'note') { event.preventDefault(); return }
           openViewOptions(event, node)
         }} onPaneContextMenu={event => {
-          const note = event.target.closest?.('.react-flow__node-note')
-          openViewOptions(event, note ? instance.current?.getNode(note.dataset.id) : null)
+          const node = event.target.closest?.('.react-flow__node')
+          openViewOptions(event, node ? instance.current?.getNode(node.dataset.id) : null)
         }}
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}
