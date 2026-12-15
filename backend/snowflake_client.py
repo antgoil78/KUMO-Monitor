@@ -202,8 +202,12 @@ def _connection_kwargs(include_context=True, include_warehouse=True, force_servi
         kwargs["warehouse"] = config.SNOWFLAKE_WAREHOUSE
 
     kwargs["login_timeout"] = max(1, int(config.SNOWFLAKE_LOGIN_TIMEOUT_SECONDS))
-    kwargs["network_timeout"] = max(1, int(config.SNOWFLAKE_NETWORK_TIMEOUT_SECONDS))
-    kwargs["socket_timeout"] = max(1, int(config.SNOWFLAKE_SOCKET_TIMEOUT_SECONDS))
+    kwargs["query_timeout"] = max(1, int(config.SNOWFLAKE_NETWORK_TIMEOUT_SECONDS))
+    kwargs["request_timeout"] = max(1, int(config.SNOWFLAKE_NETWORK_TIMEOUT_SECONDS))
+    kwargs["connect_timeout"] = max(1, int(config.SNOWFLAKE_SOCKET_TIMEOUT_SECONDS))
+    # Connector 5 enables token caching by default; keep credentials request-scoped.
+    kwargs["client_store_temporary_credential"] = False
+    kwargs["enable_server_session_keep_alive_auto_detection"] = True
     kwargs["session_parameters"] = {
         "STATEMENT_TIMEOUT_IN_SECONDS": max(1, int(config.SNOWFLAKE_STATEMENT_TIMEOUT_SECONDS)),
         "QUERY_TAG": _query_tag.get(),

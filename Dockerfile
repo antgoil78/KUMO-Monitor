@@ -23,7 +23,7 @@ WORKDIR /app
 RUN python -m pip install --upgrade pip setuptools wheel
 
 RUN pip install --no-cache-dir \
-    snowflake-connector-python==3.17.4 \
+    snowflake-connector-python==5.4.0 \
     Flask==3.0.0 \
     Flask-CORS==4.0.0 \
     gunicorn==23.0.0 \

@@ -142,7 +142,9 @@ def export(role=None, items=None, refresh=False):
         'account': os.environ['SNOWFLAKE_ACCOUNT'],
         'user': os.environ['SNOWFLAKE_USER'],
         'password': os.environ['SNOWFLAKE_PASSWORD'],
-        'login_timeout': 20, 'network_timeout': 90,
+        'login_timeout': 20, 'query_timeout': 90, 'request_timeout': 90,
+        'client_store_temporary_credential': False,
+        'enable_server_session_keep_alive_auto_detection': True,
         'session_parameters': {'QUERY_TAG': 'KUMO_MONITOR_DDL_EXPORT', 'STATEMENT_TIMEOUT_IN_SECONDS': 300},
     }
     if role or os.getenv('SNOWFLAKE_ROLE'):

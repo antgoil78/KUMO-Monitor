@@ -1,5 +1,5 @@
 # Snowflake connector
-snowflake-connector-python==3.17.4
+snowflake-connector-python==5.4.0
 
 # Flask for backend API
 Flask==3.0.0

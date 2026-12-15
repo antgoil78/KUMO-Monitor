@@ -13,7 +13,9 @@ def connect():
     import snowflake.connector
     load_dotenv(ROOT / ".env")
     settings = {key: os.environ["SNOWFLAKE_" + key.upper()] for key in ("account", "user", "password")}
-    settings.update(login_timeout=20, network_timeout=90,
+    settings.update(login_timeout=20, query_timeout=90, request_timeout=90,
+                    client_store_temporary_credential=False,
+                    enable_server_session_keep_alive_auto_detection=True,
                     session_parameters={"QUERY_TAG": "KUMO_DEV_MIGRATION", "STATEMENT_TIMEOUT_IN_SECONDS": 180})
     for key in ("role", "warehouse", "passcode"):
         if os.getenv("SNOWFLAKE_" + key.upper()):
