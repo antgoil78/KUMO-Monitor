@@ -369,6 +369,71 @@ async function addNote(page, text, color = 'Blue') {
 
 const noteShape = note => note.evaluate(element => ({ position: element.style.transform, width: element.style.width, height: element.style.height }))
 
+for (const source of ['SNOWFLAKE', 'POSTGRES']) {
+  test(`left and right dragging over a Note pan the worksheet and single clicks still select it in ${source}`, async ({ page }) => {
+    const state = await setup(page, source)
+    await createView(page, 'Note panning')
+    await addToView(page, ['Parent A', 'Parent B', 'Child'])
+    await addNote(page, 'Worksheet background note')
+    await saveChanges(page)
+    const note = page.locator('.react-flow__node-note')
+    const shape = await noteShape(note)
+    const positions = (await canvasState(page)).positions
+    const viewport = () => page.locator('.dependency-canvas .react-flow__viewport').evaluate(element => {
+      const matrix = new DOMMatrix(getComputedStyle(element).transform)
+      return { x: matrix.e, y: matrix.f, zoom: matrix.a }
+    })
+    // Left drags pan from the background and text; the heading remains a move handle.
+    const gestures = [
+      { button: 'left', surface: 'background', dx: -40, dy: -25 },
+      { button: 'left', surface: 'text', dx: 40, dy: 25 },
+      { button: 'right', surface: 'background', dx: -40, dy: -25 },
+      { button: 'right', surface: 'text', dx: 40, dy: 25 },
+      { button: 'right', surface: 'heading', dx: -40, dy: -25 }
+    ]
+    for (const { button, surface, dx, dy } of gestures) {
+      const target = surface === 'background' ? note : note.locator(`.dependency-note-${surface}`)
+      const bounds = await target.boundingBox()
+      const x = bounds.x + (surface === 'background' ? bounds.width / 2 : 25)
+      const y = bounds.y + (surface === 'background' ? bounds.height - 25 : 12)
+      const before = await viewport()
+      await page.mouse.move(x, y)
+      await page.mouse.down({ button })
+      await page.mouse.move(x + dx, y + dy, { steps: 8 })
+      await page.mouse.up({ button })
+      await expect.poll(async () => (await viewport()).x).toBeCloseTo(before.x + dx, 0)
+      const after = await viewport()
+      expect(after.y).toBeCloseTo(before.y + dy, 0)
+      expect(after.zoom).toBe(before.zoom)
+      expect(await noteShape(note)).toEqual(shape)
+      expect((await canvasState(page)).positions).toEqual(positions)
+      await expect(page.getByRole('group', { name: /^Actions for / })).toHaveCount(0)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+    }
+    await page.locator('.dependency-canvas .react-flow__pane').click({ position: { x: 12, y: 12 } })
+    await expect(note).not.toHaveClass(/selected/)
+    const beforeClick = await viewport()
+    const box = await note.boundingBox()
+    await note.click({ position: { x: 15, y: box.height - 60 } })
+    await expect(note).toHaveClass(/selected/)
+    await expect(note).toBeFocused()
+    expect(await viewport()).toEqual(beforeClick)
+    await page.locator('.dependency-canvas .react-flow__pane').click({ position: { x: 12, y: 12 } })
+    await note.locator('.dependency-note-text').click()
+    await expect(note).toHaveClass(/selected/)
+    await expect(note).toBeFocused()
+    await expect(note.locator('.dependency-note-resize')).toBeVisible()
+    expect(await viewport()).toEqual(beforeClick)
+    await note.locator('.dependency-note-heading').click({ button: 'right', position: { x: 25, y: 12 } })
+    await expect(page.getByRole('group', { name: 'Actions for Note', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    expect(await noteShape(note)).toEqual(shape)
+    expect(state.submissions).toEqual([])
+    expect(state.errors).toEqual([])
+  })
+}
+
 test('Add Note and Edit Note popups apply text and one of four colors only after confirmation', async ({ page }) => {
   const state = await setup(page, 'POSTGRES')
   await expect(page.getByRole('toolbar').getByRole('button', { name: /Note/ })).toHaveCount(0)
@@ -1827,8 +1892,11 @@ test('Tasks shows one job row per active execution plan with independent statuse
   expect(state.errors).toEqual([])
 })
 
-test('Tasks execution plan ID opens the exact selected plan inline', async ({ page }) => {
+test('Tasks execution plan ID shows job info with a link to the exact selected plan', async ({ page }) => {
   const { state, inspector } = await activeTaskPlansFixture(page)
+  await inspector.locator(`tr[data-plan-id="${completedPlanId}"]`).locator('td').nth(4).click()
+  await expect(inspector.getByRole('complementary', { name: 'Job details for Assigned job', exact: true })).toBeVisible()
+  await expect(inspector.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true')
   await inspector.getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
   await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + completedPlanId)
@@ -1838,5 +1906,130 @@ test('Tasks execution plan ID opens the exact selected plan inline', async ({ pa
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.planWrites).toEqual([])
   expect(state.actions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+for (const source of ['POSTGRES', 'SNOWFLAKE']) {
+  test(`dependency execution log shows SQL history and DBT events for the selected job in ${source}`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-15T10:00:00Z') })
+    const state = await setup(page, source, [...initialRows,
+      { ...base, id: 'sql-assigned', workflowId: 'child', name: 'SQL job', jobId: 'sql', parentId: 'assigned', trigger: 'DEP' }
+    ], null, { jobs: [{ JOB_ID: 'job', JOB_NAME: 'DBT job', JOB_TYPE: 'DBT' }, { JOB_ID: 'sql', JOB_NAME: 'SQL job', JOB_TYPE: 'SQL' }],
+      monitorRows: [{ WORKFLOW_ID: 'child', source, run: { status: 'RUNNING' }, jobs: [
+        { JOB_ID: 'job', run: { runId: 'dbt-run', status: 'RUNNING' } }, { JOB_ID: 'sql', run: { runId: 'sql-run', status: 'SUCCESS' } }
+      ] }] })
+    let status = 'RUNNING'
+    const reads = []
+    const longMessage = 'Complete DBT diagnostic output. '.repeat(20)
+    await page.route('**/api/orchestration/**/log?**', route => {
+      const url = new URL(route.request().url()), jobId = url.searchParams.get('jobId')
+      reads.push(url.pathname + url.search)
+      return route.fulfill({ json: { ok: true, runId: jobId === 'sql' ? 'sql-run' : 'dbt-run',
+        history: { WORKFLOW_TYPE: jobId === 'sql' ? 'SQL' : 'DBT', STATUS: jobId === 'sql' ? 'SUCCESS' : status, PAYLOAD_MESSAGE: 'SQL completed: 42 rows updated.' },
+        runLog: [{ LOG_DTTM: '2026-12-15T10:00:00Z', JOB_NAME: 'DBT job', ORIGIN: 'dbt', TYPE: 'INFO', MESSAGE: longMessage }],
+        warnings: {}, snowflakeLogs: { shared: source === 'POSTGRES' } } })
+    })
+    await node(page, 'child').locator('.dependency-workflow-tile').click()
+    const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+    await inspector.getByRole('button', { name: 'SQL job', exact: true }).click()
+    expect(reads).toEqual([])
+    await inspector.getByRole('tab', { name: 'Execution log', exact: true }).click()
+    await expect(inspector.locator('.dependency-task-list')).toBeVisible()
+    await expect(inspector.getByRole('complementary', { name: 'Execution log for SQL job', exact: true })).toBeVisible()
+    await expect(inspector).toContainText('SQL completed: 42 rows updated.')
+    await expect(inspector.locator('.dependency-execution-log').getByRole('table')).toHaveCount(0)
+    expect(reads[0]).toContain(source === 'POSTGRES' ? '/runs/sql-run/log?jobId=sql&snowflake=false' : 'runId=sql-run&jobId=sql')
+    const dbtRow = inspector.locator('.dependency-task-list tbody > tr').filter({ has: page.getByRole('button', { name: 'DBT job', exact: true }) })
+    await dbtRow.getByRole('button', { name: 'View execution log for DBT job', exact: true }).click()
+    const logPanel = inspector.getByRole('complementary', { name: 'Execution log for DBT job', exact: true })
+    await expect(logPanel.getByRole('table')).toContainText('Complete DBT diagnostic output.')
+    await expect(inspector.getByRole('complementary', { name: /^Job details for/ })).toHaveCount(0)
+    await expect(inspector.getByRole('columnheader', { name: /JOB NAME/ })).toHaveCount(0)
+    for (const column of ['LOG DTTM', 'ORIGIN', 'TYPE', 'MESSAGE']) await expect(inspector.getByRole('columnheader', { name: new RegExp(column) })).toBeVisible()
+    expect(reads.at(-1)).toContain('jobId=job')
+    if (source === 'POSTGRES') await expect(inspector).toContainText('Event log rows are shared')
+    await inspector.getByRole('button', { name: 'View', exact: true }).click()
+    await expect(page.getByRole('dialog')).toContainText(longMessage.trim())
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+    const paused = reads.length
+    await dbtRow.locator('td').nth(1).click()
+    await expect(inspector.getByRole('complementary', { name: 'Job details for DBT job', exact: true })).toBeVisible()
+    await expect(logPanel).toHaveCount(0)
+    await page.clock.runFor(5100)
+    expect(reads.length).toBe(paused)
+    await dbtRow.getByRole('button', { name: 'View execution log for DBT job', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(logPanel.getByRole('table')).toContainText('Complete DBT diagnostic output.')
+    const before = reads.length
+    await page.clock.runFor(5100)
+    await expect.poll(() => reads.length).toBeGreaterThan(before)
+    status = 'SUCCESS'
+    await page.clock.runFor(5100)
+    await expect(inspector.locator('.dependency-log-summary')).toContainText('SUCCESS')
+    const finished = reads.length
+    await page.clock.runFor(11000)
+    expect(reads.length).toBe(finished)
+    await page.screenshot({ path: test.info().outputPath(`dependency-execution-log-${source}-desktop.png`), fullPage: true })
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await expect(inspector.getByRole('tab', { name: 'Execution log', exact: true })).toBeInViewport()
+    await logPanel.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath(`dependency-execution-log-${source}.png`), fullPage: true })
+    await dbtRow.getByRole('button', { name: 'DBT job', exact: true }).click()
+    await expect(inspector.getByRole('complementary', { name: 'Job details for DBT job', exact: true })).toBeVisible()
+    await page.clock.runFor(5100)
+    expect(reads.length).toBe(finished)
+    expect(state.actions).toEqual([])
+    expect(state.submissions).toEqual([])
+    expect(state.errors).toEqual([])
+  })
+}
+
+test('dependency execution log keeps the selected plan run after it finishes', async ({ page }) => {
+  const { state, requests, inspector } = await activeTaskPlansFixture(page)
+  const reads = []
+  await page.route('**/api/orchestration/task-engine/workflows/*/runs/*/log?**', route => {
+    reads.push(route.request().url())
+    return route.fulfill({ json: { ok: true, runId: 'run-' + completedPlanId, history: { STATUS: 'RUNNING', WORKFLOW_TYPE: 'SQL', ERROR_MESSAGE: 'Selected plan SQL message' } } })
+  })
+  const selectedRow = inspector.locator(`tr[data-plan-id="${completedPlanId}"]`)
+  await selectedRow.getByRole('button', { name: 'View execution log for Assigned job', exact: true }).click()
+  await expect(inspector.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true')
+  const logPanel = inspector.getByRole('complementary', { name: 'Execution log for Assigned job', exact: true })
+  await expect(logPanel).toBeVisible()
+  const rowBox = await selectedRow.boundingBox(), logBox = await logPanel.boundingBox()
+  expect(logBox.x).toBeGreaterThanOrEqual(rowBox.x + rowBox.width - 1)
+  await expect(inspector).toContainText('Selected plan SQL message')
+  expect(reads[0]).toContain(`/runs/run-${completedPlanId}/log?jobId=job`)
+  requests[1].planStatus = 'SUCCESS'
+  await page.clock.runFor(6100)
+  await expect(inspector).toContainText('Selected plan SQL message')
+  expect(reads.every(url => url.includes(`/runs/run-${completedPlanId}/log?jobId=job`))).toBe(true)
+  expect(state.errors).toEqual([])
+})
+
+test('dependency execution log handles missing history and retries unavailable logs', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES', initialRows, null, { jobs: [{ JOB_ID: 'job', JOB_TYPE: 'DBT' }] })
+  const historyReads = []
+  let runs = [], unavailable = true
+  await page.route('**/api/orchestration/task-engine/history?**', route => {
+    historyReads.push(new URL(route.request().url()))
+    return route.fulfill({ json: { ok: true, runs } })
+  })
+  await page.route('**/api/orchestration/task-engine/workflows/*/runs/*/log?**', route => unavailable
+    ? route.fulfill({ status: 503, json: { error: 'Log temporarily unavailable' } })
+    : route.fulfill({ json: { ok: true, runId: 'latest-run', history: { STATUS: 'SUCCESS', WORKFLOW_TYPE: 'DBT' }, runLog: [], warnings: { runLog: 'Snowflake connection is unavailable' } } }))
+  await node(page, 'child').locator('.dependency-workflow-tile').click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  await inspector.getByRole('tab', { name: 'Execution log', exact: true }).click()
+  await expect(inspector).toContainText('No execution log for this job yet.')
+  expect(Object.fromEntries(historyReads[0].searchParams)).toMatchObject({ workflowId: 'child', jobId: 'job', days: '0', limit: '1' })
+  runs = [{ runId: 'latest-run' }]
+  await inspector.getByRole('button', { name: 'Refresh log', exact: true }).click()
+  await expect(inspector.getByRole('alert')).toContainText('Log temporarily unavailable')
+  unavailable = false
+  await inspector.getByRole('button', { name: 'Refresh log', exact: true }).click()
+  await expect(inspector.getByRole('alert')).toContainText('Event log is unavailable: Snowflake connection is unavailable')
+  await expect(inspector).toContainText('No rows found for this run.')
   expect(state.errors).toEqual([])
 })

@@ -107,7 +107,7 @@ function columnsFor(rows, sourceKey) {
   return [...visiblePreferred, ...remaining]
 }
 
-function ValueViewer({ detail, onClose }) {
+export function ValueViewer({ detail, onClose }) {
   if (!detail) return null
   const structured = structuredValue(detail.value)
   const content = structured ? JSON.stringify(structured, null, 2) : String(detail.value ?? '')
@@ -157,9 +157,9 @@ function ParentModels({ value }) {
   )
 }
 
-function LogTable({ rows, sourceKey, onViewValue }) {
+export function LogTable({ rows, sourceKey, onViewValue, hiddenColumns = [] }) {
   const [sort, setSort] = useState({ column: '', direction: 'asc' })
-  const dataColumns = columnsFor(rows, sourceKey)
+  const dataColumns = columnsFor(rows, sourceKey).filter(column => !hiddenColumns.includes(column))
   const hasTiming = ['modelProgress', 'testProgress'].includes(sourceKey)
   const startedIndex = Math.max(dataColumns.indexOf('STARTED_DTTM'), dataColumns.indexOf('START_DTTM'))
   const columns = hasTiming && startedIndex >= 0
