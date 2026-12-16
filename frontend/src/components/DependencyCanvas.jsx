@@ -40,21 +40,10 @@ function ConnectionCancellation({ canvas, disabled, onCancel }) {
   }, [canvas, disabled, onCancel, store])
   return null
 }
-function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, interactionWidth, data }) {
+function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, interactionWidth }) {
   const midX = (sourceX + targetX) / 2, midY = (sourceY + targetY) / 2
-  const dx = targetX - sourceX, dy = targetY - sourceY, length = Math.hypot(dx, dy) || 1
   // A vertex halfway along the straight path anchors the direction arrow there.
-  return <>
-    {data.plans.map((plan, index) => {
-      const offset = (6 + Math.floor(index / 2) * 5) * (index % 2 ? -1 : 1)
-      const x = -dy / length * offset, y = dx / length * offset
-      return <path key={plan.cascadeId} className="dependency-plan-line" data-plan-id={plan.cascadeId} aria-hidden="true" pointerEvents="none"
-        d={`M ${sourceX + x} ${sourceY + y} L ${targetX + x} ${targetY + y}`} fill="none"
-        style={{ stroke: plan.color, strokeWidth: 3, strokeLinecap: 'round', strokeDasharray: style.strokeDasharray,
-          opacity: data.highlightedPlan && data.highlightedPlan !== plan.cascadeId ? 0.1 : 0.9 }} />
-    })}
-    <BaseEdge id={id} path={`M ${sourceX} ${sourceY} L ${midX} ${midY} L ${targetX} ${targetY}`} style={style} markerMid={markerEnd} interactionWidth={interactionWidth} />
-  </>
+  return <BaseEdge id={id} path={`M ${sourceX} ${sourceY} L ${midX} ${midY} L ${targetX} ${targetY}`} style={style} markerMid={markerEnd} interactionWidth={interactionWidth} />
 }
 const edgeTypes = { straight: DependencyEdge }
 const outcomePorts = [
@@ -374,7 +363,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
     return { id: row.id, source: row.parentId, target: row.workflowId, sourceHandle: `out-${port.port}`, targetHandle: 'in-input',
       hidden: !visible, type: 'straight', zIndex: 10, selectable: !reference, focusable: !reference,
-      data: { reference, plans, highlightedPlan }, className: reference ? 'dependency-reference-edge' : undefined,
+      data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
       ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
       domAttributes: { onKeyDown: event => { if (!disabled && !reference && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
       style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: faded ? 0.12 : reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
@@ -432,14 +421,14 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     </div>
     {viewTabs}
     {activePlans.length > 0 && <section className="dependency-plan-legend" aria-label="Active plan colors">
-      <div className="dependency-plan-legend-heading"><strong>Active plans</strong><small>Matching colors belong to the same plan. Hover to trace; click a dot for details.</small></div>
+      <div className="dependency-plan-legend-heading"><strong>Active plans</strong><small>Matching colors belong to the same plan. Hover to trace; click a square for details.</small></div>
       <div className="dependency-plan-legend-items">
         {activePlans.map(plan => <div key={plan.cascadeId} className={`dependency-plan-key${highlightedPlan === plan.cascadeId ? ' is-highlighted' : ''}`} style={{ '--plan-color': plan.color }}>
           <button type="button" className="dependency-plan-select" aria-label={`Highlight plan ${plan.planNumber}`} aria-pressed={selectedPlan === plan.cascadeId}
             onMouseEnter={() => setPreviewPlan(plan.cascadeId)} onMouseLeave={() => setPreviewPlan(null)}
             onFocus={() => setPreviewPlan(plan.cascadeId)} onBlur={() => setPreviewPlan(null)}
             onClick={() => setSelectedPlan(current => current === plan.cascadeId ? null : plan.cascadeId)}>
-            <span className={`dependency-plan-dot is-${plan.shape}`} aria-hidden="true" /><span>Plan {plan.planNumber}<small>{plan.workflowCount} {plan.workflowCount === 1 ? 'workflow' : 'workflows'} in worksheet</small></span>
+            <span className="dependency-plan-swatch" aria-hidden="true" /><span>Plan {plan.planNumber}<small>{plan.workflowCount} {plan.workflowCount === 1 ? 'workflow' : 'workflows'} in worksheet</small></span>
           </button>
           <button type="button" className="dependency-plan-open" aria-label={`Open plan ${plan.planNumber}`} title="Open saved plan and decisions"
             onClick={() => { setSelectedPlan(plan.cascadeId); onInspect?.(plan.workflowId, plan.cascadeId) }}>↗</button>

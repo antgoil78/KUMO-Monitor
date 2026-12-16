@@ -31,7 +31,7 @@ export default function DependencyWorkflowNode({ data }) {
         aria-label={`Open plan ${plan.planNumber} for ${data.label}`} title={`Plan ${plan.planNumber} · ${plan.planStatus || plan.status} · Click for details`}
         onMouseEnter={() => data.onPreviewPlan?.(plan.cascadeId)} onMouseLeave={() => data.onPreviewPlan?.(null)}
         onFocus={() => data.onPreviewPlan?.(plan.cascadeId)} onBlur={() => data.onPreviewPlan?.(null)}
-        onClick={event => { event.stopPropagation(); data.onOpenPlan?.(plan.cascadeId) }}><span className={`dependency-plan-dot is-${plan.shape}`} aria-hidden="true" /></button>)}
+        onClick={event => { event.stopPropagation(); data.onOpenPlan?.(plan.cascadeId) }}><span className="dependency-plan-swatch" aria-hidden="true" /></button>)}
     </nav>}
     <div className={`dependency-workflow-tile workflow-flow-group-icon${kinds.length > 1 ? ' is-mixed' : ''}`} style={{ width: dependencyTileWidth(data.technologies) }}>
       {!data.reference && data.plans?.length > 0 && <div className="dependency-plan-stripes" aria-hidden="true">{data.plans.map(plan => <span key={plan.cascadeId} style={{ background: plan.color }} />)}</div>}

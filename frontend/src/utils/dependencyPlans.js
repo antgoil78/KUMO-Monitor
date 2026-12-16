@@ -1,10 +1,10 @@
 // Stable across worksheets, refreshes and completed plans leaving the monitor.
-const colors = ['#2563eb', '#a855c4', '#d4780a', '#008b8b', '#d44086', '#687d13', '#7651d1', '#a65432']
-const shapes = ['circle', 'diamond', 'square']
+const colors = ['#0066ff', '#ff8a00', '#009b55', '#e600a9', '#f2c500', '#7025d7',
+  '#00aeca', '#e63232', '#8cbe00', '#87451b', '#14305f', '#ff78b1']
 
 export function planAppearance(plan) {
   const index = Math.max(0, Number(plan.planNumber) - 1)
-  return { color: colors[index % colors.length], shape: shapes[Math.floor(index / colors.length) % shapes.length] }
+  return { color: colors[index % colors.length] }
 }
 
 export function workflowPlans(row) {
