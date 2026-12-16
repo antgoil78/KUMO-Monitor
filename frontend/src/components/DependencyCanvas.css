@@ -30,18 +30,18 @@
 .dependency-plan-legend .dependency-plan-reset { padding: 7px 10px; border: 1px solid #c1d5cc; background: #fff; color: #355f52; font-size: 12px; cursor: pointer; }
 .dependency-plan-legend button:hover { background: #edf4f0; }
 .dependency-plan-legend button:focus-visible { outline: 2px solid var(--plan-color, #355f52); outline-offset: 2px; }
-.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border: 2px solid #78bca6; border-radius: 12px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
-.dependency-canvas .dependency-workflow-tile.is-mixed { width: 144px; }
+.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 96px; height: 96px; border: 2px solid #78bca6; border-radius: 14.4px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
+.dependency-canvas .dependency-workflow-tile.is-mixed { width: 172.8px; }
 .dependency-workflow:hover .dependency-workflow-tile { border-color: #419a7c; }
 .dependency-workflow.is-disabled .dependency-workflow-tile { border-color: #9caca6; background: #f3f5f4; }
 .dependency-workflow.is-disabled .dependency-workflow-symbols { opacity: .5; }
 .dependency-workflow.is-disabled .dependency-workflow-name { color: #788b83; }
 .dependency-workflow.relationship-focus .dependency-workflow-tile, .react-flow__node-workflow.selected .dependency-workflow-tile { outline: 2px solid #4d9d81; outline-offset: 4px; }
-.dependency-workflow-symbols { display: flex; align-items: center; justify-content: center; gap: 17px; pointer-events: none; }
-.dependency-workflow-symbol { display: block; width: 42px; height: 42px; object-fit: contain; }
+.dependency-workflow-symbols { display: flex; align-items: center; justify-content: center; gap: 20.4px; pointer-events: none; }
+.dependency-workflow-symbol { display: block; width: 50.4px; height: 50.4px; object-fit: contain; }
 .dependency-workflow-symbol svg { display: block; width: 100%; height: 100%; }
-.dependency-workflow-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; overflow: hidden; margin-top: 15px; color: #355f52; font-size: 14px; font-weight: 500; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
-.dependency-combined-execution { margin-top: 3px; color: #41665c; font-size: 11px; line-height: 1.2; text-align: center; }
+.dependency-workflow-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; overflow: hidden; margin-top: 15px; color: #355f52; font-size: 16px; font-weight: 500; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.dependency-combined-execution { margin-top: 3px; color: #41665c; font-size: 12px; line-height: 1.2; text-align: center; }
 .dependency-run-indicator { position: absolute; right: -12px; bottom: -12px; display: grid; place-items: center; width: 36px; height: 36px; border: 3px solid #edf4f0; border-radius: 50%; color: #fff; pointer-events: none; }
 .dependency-run-indicator svg { width: 26px; height: 26px; }
 .dependency-run-indicator.is-success { background: #67b99b; }
@@ -106,7 +106,7 @@
 .dependency-workflow.is-reference { color: #7d8883; cursor: default; }
 .dependency-canvas .dependency-workflow.is-reference .dependency-workflow-tile { border-color: #b6c0bb; background: #e6ece8; box-shadow: none; }
 .dependency-workflow.is-reference .dependency-workflow-symbols { filter: grayscale(1); opacity: .48; }
-.dependency-workflow.is-reference .dependency-workflow-name { margin-top: 10px; color: #7d8883; font-size: 12px; }
+.dependency-workflow.is-reference .dependency-workflow-name { margin-top: 10px; color: #7d8883; font-size: 14px; }
 .dependency-reference-label { margin-top: 3px; color: #7d8883; font-size: 10px; }
 .dependency-canvas .dependency-workflow.is-reference .dependency-port { background: #b1b8b5 !important; box-shadow: 0 0 0 1px #b1b8b5; cursor: default; }
 .dependency-canvas .dependency-workflow.is-reference .dependency-port:hover { outline: none; }
