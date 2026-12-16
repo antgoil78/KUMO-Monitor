@@ -303,8 +303,8 @@ class Graphs:
         for node in snapshot['nodes']:
             conn.execute("INSERT INTO kumo_task_engine.cascade_nodes(cascade_id,node_key,workflow_key,state) VALUES(%s,%s,%s,'WAITING')",
                          (cascade_id, node['key'], ('job-' if snapshot.get('executionKind')=='JOB_ONLY' else 'dep-')+graph_id.hex+'-'+node['key']))
-        share_planned(conn,graph_id,graph['revision'],actor)
         enqueue(conn, cascade_id)
+        share_planned(conn,graph_id,graph['revision'],actor)
         record_decision(conn,'admission','REQUEST_ACCEPTED',graph_id=graph_id,
             graph_revision=graph['revision'],cascade_id=cascade_id,request_id=request_id,actor=actor,
             trigger=trigger,workflowId=body.get('workflowId'),jobId=body.get('jobId'),executionKind=snapshot.get('executionKind','WORKFLOW'),includeChildren=body.get('includeChildren',True),
