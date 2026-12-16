@@ -2167,6 +2167,43 @@ test('colored workflow markers open exact plans with stable colors across workfl
   await page.screenshot({ path: test.info().outputPath('colored-workflow-plans.png'), fullPage: true })
 })
 
+test('combined executions are identified while planned and running and remain in saved plan details', async ({ page }) => {
+  const state = await coloredPlansFixture(page)
+  const child = node(page, 'child')
+  // Two plan markers alone do not mean their executions have been combined.
+  await expect(child.locator('.dependency-combined-execution')).toHaveCount(0)
+  const combined = { planCount: 2, plans: state.plans.slice(0, 2).map(plan => ({ id: plan.id, planNumber: plan.planNumber })) }
+  for (const plan of state.plans.slice(0, 2)) plan.nodes.find(node => node.workflowId === 'child').combinedExecution = combined
+  state.monitorRows[1].requests = state.monitorRows[1].requests.map(request => ({ ...request, combinedExecution: combined,
+    actualRunId: null, jobs: [{ jobId: 'job', status: 'PENDING', runId: 'job-' + request.cascadeId }] }))
+  await page.clock.runFor(2500)
+  await expect(child.locator('.dependency-combined-execution')).toHaveText('(combined execution)')
+  await expect(node(page, 'a').locator('.dependency-combined-execution')).toHaveCount(0)
+  await expect(child.getByRole('button', { name: 'Open plan 1 for Child', exact: true })).toHaveAttribute('title', /combined execution/)
+  await child.locator('.dependency-workflow-tile').click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  const tasks = inspector.locator('.dependency-task-list tbody > tr')
+  await expect(tasks).toHaveCount(2)
+  for (const task of await tasks.all()) await expect(task.locator('td').nth(4)).toContainText('(combined execution)')
+  state.monitorRows[1].requests = state.monitorRows[1].requests.map(request => ({ ...request, status: 'RUNNING', actualRunId: 'shared-run',
+    jobs: request.jobs.map(job => ({ ...job, status: 'RUNNING' })) }))
+  await page.clock.runFor(2500)
+  await expect(child.locator('.dependency-combined-execution')).toBeVisible()
+  await child.getByRole('button', { name: 'Open plan 1 for Child', exact: true }).click()
+  await expect(inspector.locator('.run-plan-heading').filter({ hasText: 'Original Child name' })).toContainText('(combined execution)')
+  await inspector.locator('.run-plan-heading').filter({ hasText: 'Original Child name' }).click()
+  await expect(inspector.locator('.run-plan-details').getByText(/Plans .* share one workflow execution\./)).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('combined-workflow-execution.png'), fullPage: true })
+  for (const plan of state.plans.slice(0, 2)) { plan.status = 'SUCCESS'; plan.active = false }
+  state.monitorRows[1].requests = []
+  await page.clock.runFor(2500)
+  await expect(child.locator('.dependency-combined-execution')).toHaveCount(0)
+  await expect(inspector.locator('.run-plan-heading').filter({ hasText: 'Original Child name' })).toContainText('(combined execution)')
+  expect(state.planWrites).toEqual([])
+  expect(state.actions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
 test('colored squares highlight shared workflows without adding connection lines', async ({ page }) => {
   const rows = [...initialRows.map(row => row.id === 'child' ? { ...row, parentId: 'a', trigger: 'DEP' } : row),
     { ...base, id: 'child-b', workflowId: 'child', name: 'Child', parentId: 'b', trigger: 'DEP' },

@@ -257,7 +257,11 @@ plans. Colors stay consistent across worksheets and refreshes. Hover or focus
 a square or legend entry to trace one plan; select a legend entry
 to keep it highlighted, or **Show all plans** to restore the full view. Click a
 workflow's square to open that exact saved plan in the bottom panel. The legend
-retains plan numbers for lookup. **Plan history** on
+retains plan numbers for lookup. Workflows whose Planned entries share an
+execution show **(combined execution)** on the canvas, task rows and saved plan
+details; the tooltip identifies the participating plans. This uses the engine's
+shared reservation or actual run binding, rather than counting plan markers.
+**Plan history** on
 the Dependencies toolbar lists all saved plans; the same control in a workflow's
 Execution plans tab filters history to that workflow. Search by plan number,
 workflow or user, filter by status, and page back to completed plans. Each entry

@@ -5,6 +5,7 @@ import DependencyExecutionLog from './DependencyExecutionLog.jsx'
 import StatusBadge from './StatusBadge.jsx'
 import { planRequests, requestStatus } from '../utils/monitorActivity.js'
 import { dependencyWorkflowStatus } from '../utils/dependencyWorkflow.js'
+import { combinedExecutionTitle } from '../utils/dependencyPlans.js'
 
 const shown = value => value === undefined || value === null || value === '' ? '—' : String(value)
 function Properties({ values }) {
@@ -83,7 +84,7 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
                 <td className="dependency-task-status" onClick={event => { event.stopPropagation(); selectTask(task, 'log') }}><button type="button" aria-label={`View execution log for ${job?.JOB_NAME || row.name}`} aria-pressed={selection?.key === task.key && detailMode === 'log'}>
                   {request ? <StatusBadge status={requestStatus(request)} /> : <RunStatus live={live} job={jobLive || {}} />}
                 </button></td>
-                <td>{request?.cascadeId ? <code className="dependency-task-plan-id">{request.planNumber != null ? `Plan ${request.planNumber}` : request.cascadeId}</code> : '—'}</td>
+                <td>{request?.cascadeId ? <><code className="dependency-task-plan-id">{request.planNumber != null ? `Plan ${request.planNumber}` : request.cascadeId}</code>{request.combinedExecution && <small title={combinedExecutionTitle(request.combinedExecution)}> (combined execution)</small>}</> : '—'}</td>
               </tr>
             })}</tbody></table> : <p className="dependency-detail-empty">No jobs assigned to this workflow.</p>}
         </div>

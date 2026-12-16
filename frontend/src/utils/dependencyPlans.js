@@ -12,6 +12,10 @@ export function workflowPlans(row) {
     .map(plan => [plan.cascadeId, { ...plan, ...planAppearance(plan) }])).values()].sort((a, b) => a.planNumber - b.planNumber)
 }
 
+export function combinedExecutionTitle(combined) {
+  return `Plans ${combined.plans.map(plan => plan.planNumber ?? plan.id.slice(0, 8)).join(', ')} share one workflow execution.`
+}
+
 export function connectionPlans(parentPlans, childPlans) {
   // Both membership and the saved parent binding must match. A connection added
   // after acceptance must not look like part of an older execution plan.

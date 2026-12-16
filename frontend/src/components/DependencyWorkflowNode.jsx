@@ -1,5 +1,6 @@
 import { Handle, Position } from '@xyflow/react'
 import { dependencyTileWidth } from '../utils/dependencyWorkflow.js'
+import { combinedExecutionTitle } from '../utils/dependencyPlans.js'
 
 function WorkflowSymbol() {
   return <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="11" y="3" width="10" height="8" rx="2" /><path d="M16 11v6M7 22v-5h18v5" /><rect x="2" y="22" width="10" height="7" rx="2" /><rect x="20" y="22" width="10" height="7" rx="2" /></svg>
@@ -20,6 +21,7 @@ function RunIndicator({ status }) {
 
 export default function DependencyWorkflowNode({ data }) {
   const kinds = data.technologies.length ? data.technologies : ['WORKFLOW']
+  const combined = data.plans?.filter(plan => plan.combinedExecution) || []
   function keyboardConnect(event) {
     if (!data.disabled && ['Enter', ' '].includes(event.key)) {
       event.preventDefault(); event.stopPropagation(); event.currentTarget.click()
@@ -28,7 +30,7 @@ export default function DependencyWorkflowNode({ data }) {
   return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}${data.enabled === false ? ' is-disabled' : ''}${data.reference ? ' is-reference' : ''}`} title={`${data.label}\n${data.reference ? 'Outside this worksheet · Read-only dependency' : data.status.label}${!data.reference && data.enabled === false ? '\nWorkflow disabled' : ''}`}>
     {!data.reference && data.plans?.length > 0 && <nav className="dependency-plan-markers nodrag nopan nowheel" aria-label={`Active plans for ${data.label}`} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
       {data.plans.map(plan => <button key={plan.cascadeId} type="button" className="dependency-plan-marker" style={{ '--plan-color': plan.color }} data-plan-id={plan.cascadeId}
-        aria-label={`Open plan ${plan.planNumber} for ${data.label}`} title={`Plan ${plan.planNumber} · ${plan.planStatus || plan.status} · Click for details`}
+        aria-label={`Open plan ${plan.planNumber} for ${data.label}`} title={`Plan ${plan.planNumber} · ${plan.planStatus || plan.status}${plan.combinedExecution ? ' (combined execution) · ' + combinedExecutionTitle(plan.combinedExecution) : ''} · Click for details`}
         onMouseEnter={() => data.onPreviewPlan?.(plan.cascadeId)} onMouseLeave={() => data.onPreviewPlan?.(null)}
         onFocus={() => data.onPreviewPlan?.(plan.cascadeId)} onBlur={() => data.onPreviewPlan?.(null)}
         onClick={event => { event.stopPropagation(); data.onOpenPlan?.(plan.cascadeId) }}><span className="dependency-plan-swatch" aria-hidden="true" /></button>)}
@@ -51,6 +53,7 @@ export default function DependencyWorkflowNode({ data }) {
       {!data.reference && <RunIndicator status={data.status} />}
     </div>
     <strong className="dependency-workflow-name" title={data.label}>{data.label}</strong>
+    {!data.reference && combined.length > 0 && <small className="dependency-combined-execution" title={[...new Set(combined.map(plan => combinedExecutionTitle(plan.combinedExecution)))].join('\n')}>(combined execution)</small>}
     {data.reference && <small className="dependency-reference-label">External dependency</small>}
   </div>
 }

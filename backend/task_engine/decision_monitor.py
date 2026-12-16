@@ -84,6 +84,7 @@ class DecisionMonitor:
             rules = definition['parents'] + snapshot.get('externalParents', {}).get(record['node_key'], [])
             nodes.append(dict(key=record['node_key'], workflowId=record['workflow_id'], name=definition['name'],
                 group=definition.get('group', ''), status=run['status'], start=run['start'], end=run['end'],
+                combinedExecution=run['combinedExecution'],
                 waitingFor=run['waitingFor'], message=run['message'], mode=definition['plan']['mode'],
                 jobs=[dict(key=j['jobId'], name=j['name'], type=j['type'], layer=j['layer'],
                            status=j['status'], start=j['start'], end=j['end'],action='RETAIN' if j.get('retainedFrom') else 'EXECUTE',retainedFrom=j.get('retainedFrom')) for j in run['jobs']],
