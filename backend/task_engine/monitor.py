@@ -162,8 +162,8 @@ class Monitor:
                     if relation=='RELATED':relation=relationship(row['current_definition'],row['node_key'],key)
                     blocker.update(relationship=relation,nodeKey=key)
                 binding=(row['snapshot'].get('externalBindings',{}).get(key) or row['siblings'].get(key)) if not blocker['overlap'] else None
-                target=(row['blocker_runs'].get(blocker.get('runId')) or
-                    row['blocker_groups'].get((blocker.get('cascadeId'),key)) or row['blocker_nodes'].get(binding))
+                target=(row['blocker_groups'].get((blocker.get('cascadeId'),key)) or row['blocker_nodes'].get(binding)
+                    or row['blocker_runs'].get(blocker.get('runId')))
                 if target:blocker['cascadeId']=str(target['cascade_id'])
                 # Show current native progress, retaining the last admission decision.
                 # Terminal decisions and freshness failures remain historical facts.
@@ -200,7 +200,8 @@ class Monitor:
                 recovery_message=detail+'; automatic recovery scheduled'
             else:recovery_message='Task recovery paused: '+'; '.join(dict.fromkeys(a['error'] or 'Native outcome needs review' for a in unknown))
             message='; '.join(filter(None,[message,recovery_message]))
-        root=dict(runId=root_id,executionId=root_id,workflowId=row['workflow_id'],workflowName=definition['name'],workflowGroup=definition.get('group',''),
+        root=dict(runId=root_id,executionId=root_id,actualRunId=str(row['run_id']) if row['run_id'] else None,
+            workflowId=row['workflow_id'],workflowName=definition['name'],workflowGroup=definition.get('group',''),
             status=status,start=row['started_at'],end=row['ended_at'] or (row['cascade_ended_at'] if status in TERMINAL|{'BLOCKED'} else None),requestedAt=row['requested_at'],
             requestedBy=row['requested_by'],requestId=row['request_id'],mode=row['snapshot'].get('executionKind','WORKFLOW'),triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,
             jobExecutionMode=definition['plan']['mode'],cascadeId=str(row['cascade_id']),graphRevision=row['graph_revision'],

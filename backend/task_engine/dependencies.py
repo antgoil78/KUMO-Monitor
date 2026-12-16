@@ -109,6 +109,33 @@ def enqueue(conn, cascade_id):
         ON CONFLICT(cascade_id) DO UPDATE SET state='PENDING',next_check_at=clock_timestamp(),attempts=0,error=NULL''', (cascade_id,))
 
 
+def share_planned(conn,graph_id,revision,actor):
+    """Coalesce only unadmitted catalog occurrences from the same revision.
+
+    Also covers plans accepted before the sharing migration was installed.
+    Caller holds the engine's admission lock through submission and binding.
+    """
+    pending=conn.execute("""SELECT n.id,n.node_key,n.workflow_key,n.execution_group_id,n.cascade_id
+        FROM kumo_task_engine.cascade_nodes n JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
+        WHERE c.graph_id=%s AND c.graph_revision=%s AND c.snapshot ? 'catalogRevision'
+        AND c.state IN ('QUEUED','RUNNING','UNKNOWN') AND NOT c.cancel_requested
+        AND n.state='WAITING' AND n.run_id IS NULL
+        AND COALESCE(c.snapshot->>'executionKind','WORKFLOW')<>'JOB_ONLY'
+        AND NOT (c.snapshot ? 'retryOf')
+        ORDER BY c.created_at,c.id,n.id""",(graph_id,revision)).fetchall()
+    groups={}
+    for node in pending:
+        leader=groups.setdefault(node['workflow_key'],node)
+        if node['execution_group_id']==leader['execution_group_id']:continue
+        conn.execute('UPDATE kumo_task_engine.cascade_nodes SET execution_group_id=%s WHERE id=%s',
+            (leader['execution_group_id'],node['id']))
+        enqueue(conn,node['cascade_id'])
+        enqueue(conn,leader['cascade_id'])
+        record_decision(conn,'admission','PLANNED_EXECUTION_SHARED',graph_id=graph_id,
+            graph_revision=revision,cascade_id=node['cascade_id'],node_key=node['node_key'],
+            actor=actor,executionGroupId=leader['execution_group_id'],sharedWithCascadeId=leader['cascade_id'])
+
+
 def execution_plan(plan,retained=()):
     """Omit disabled jobs and retain their prerequisite chains for enabled jobs."""
     by_key = {j['key']:j for j in plan['jobs']}
@@ -276,6 +303,7 @@ class Graphs:
         for node in snapshot['nodes']:
             conn.execute("INSERT INTO kumo_task_engine.cascade_nodes(cascade_id,node_key,workflow_key,state) VALUES(%s,%s,%s,'WAITING')",
                          (cascade_id, node['key'], ('job-' if snapshot.get('executionKind')=='JOB_ONLY' else 'dep-')+graph_id.hex+'-'+node['key']))
+        share_planned(conn,graph_id,graph['revision'],actor)
         enqueue(conn, cascade_id)
         record_decision(conn,'admission','REQUEST_ACCEPTED',graph_id=graph_id,
             graph_revision=graph['revision'],cascade_id=cascade_id,request_id=request_id,actor=actor,
@@ -322,7 +350,18 @@ class Graphs:
             conn.execute('UPDATE kumo_task_engine.cascades SET cancel_requested=true WHERE id=%s', (cascade_id,))
             for run in conn.execute('''SELECT n.run_id FROM kumo_task_engine.cascade_nodes n JOIN kumo_task_engine.runs r ON r.id=n.run_id
                 WHERE n.cascade_id=%s AND r.state IN ('QUEUED','RUNNING','UNKNOWN')''', (cascade_id,)).fetchall():
-                self.store.cancel_in_transaction(conn, run['run_id'])
+                shared=conn.execute('''SELECT 1 FROM kumo_task_engine.cascade_nodes n
+                    JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
+                    WHERE n.run_id=%s AND c.id<>%s AND NOT c.cancel_requested
+                    AND c.state IN ('QUEUED','RUNNING','UNKNOWN') LIMIT 1''',(run['run_id'],cascade_id)).fetchone()
+                if shared:
+                    conn.execute("""UPDATE kumo_task_engine.cascade_nodes SET run_id=NULL,state='CANCELLED',
+                        blockers='[{"reason":"Shared execution continues for another plan"}]'
+                        WHERE cascade_id=%s AND run_id=%s""",(cascade_id,run['run_id']))
+                    record_decision(conn,'dependency','SHARED_EXECUTION_DETACHED',graph_id=row['graph_id'],
+                        cascade_id=cascade_id,run_id=run['run_id'],actor=actor)
+                else:
+                    self.store.cancel_in_transaction(conn, run['run_id'])
             enqueue(conn, cascade_id)
             record_decision(conn,'dependency','CANCEL_REQUESTED',graph_id=row['graph_id'],
                 graph_revision=row['graph_revision'],cascade_id=cascade_id,actor=actor,state=row['state'])
@@ -376,9 +415,116 @@ class DependencyWorker:
                     retrySeconds=None if count>=6 else min(60,2**count))
             return True
 
+    def assess_node(self, conn, cascade, definition, node, nodes, current_graph):
+        """Check one occurrence without submitting work or changing its parents."""
+        cascade_id=cascade['id']
+        state, blockers, parents = 'WAITING', [], {}
+        parent_checks, related_checks, guards = [], [], []
+        if cascade['cancel_requested']:
+            state='CANCELLED';blockers=[dict(reason='Trial cancelled before admission')]
+        elif not definition['enabled'] or not definition['allow'] or not execution_plan(definition['plan'])['jobs']:
+            state='SKIPPED';blockers=[dict(reason='Workflow is disabled, disallowed or has no enabled jobs in this snapshot')]
+        else:
+            cutoff = conn.execute('SELECT MAX(started_at) AS cutoff FROM kumo_task_engine.runs WHERE workflow_key=%s', (node['workflow_key'],)).fetchone()['cutoff']
+            guards=cascade['snapshot'].get('guards',{}).get(definition['key'])
+            identity=cascade['snapshot'].get('workflowIds',{}).get(definition['key'])
+            if guards and 'catalog' in current_graph and identity in current_graph['workflowKeys']:
+                from .admission import execution_scope
+                current_scope=execution_scope(current_graph,identity,False)
+                guards=sorted(set(guards)|set(current_scope['relatedKeys']))
+            if guards:
+                from .admission import outstanding,relationship
+                from .job_runs import job_keys
+                for other in outstanding(conn,cascade['graph_id'],guards,exclude=cascade_id,
+                        job_ids=job_keys(definition),shared_all=cascade['snapshot'].get('executionKind')=='JOB_ONLY'):
+                    # A shared Planned descendant must not reserve its parents
+                    # against another plan that supplies those same parents.
+                    shared_planned=(other['state']=='WAITING' and not other['run_id'] and
+                        other['execution_group_id'] in {n['execution_group_id'] for n in nodes.values()})
+                    # Older adjacent queued work keeps its reservation;
+                    # unrelated levels do not block this workflow.
+                    blocks=not shared_planned and bool(other['run_id'] or other['state']=='UNKNOWN' or (other['created_at'],str(other['cascade_id']))<(cascade['created_at'],str(cascade_id)))
+                    relation=relationship(cascade['snapshot'],definition['key'],other['node_key'])
+                    if relation=='RELATED':relation=relationship(current_graph,definition['key'],other['node_key'])
+                    related_checks.append(dict(cascadeId=other['cascade_id'],nodeKey=other['node_key'],
+                        runId=other['run_id'],state=other['actual_state'] or other['state'],
+                        relationship=relation,
+                        decision='SHARED_PLANNED_EXECUTION' if shared_planned else 'WAIT_FOR_RELATED_EXECUTION' if blocks else 'NEWER_RESERVATION_YIELDS'))
+                    if blocks:
+                        blockers.append(dict(parent=other['name'],nodeKey=other['node_key'],relationship=related_checks[-1]['relationship'],
+                            cascadeId=str(other['cascade_id']),runId=str(other['run_id']) if other['run_id'] else None,
+                            state=other['actual_state'] or other['state'],reason='Waiting for related execution to complete'))
+            for rule in cascade['snapshot'].get('externalParents',{}).get(definition['key'],[]):
+                binding=cascade['snapshot']['externalBindings'].get(rule['key'])
+                parent=conn.execute('''SELECT n.*,r.state AS actual_state,r.ended_at FROM kumo_task_engine.cascade_nodes n
+                    LEFT JOIN kumo_task_engine.runs r ON r.id=n.run_id WHERE n.id=%s''',(binding,)).fetchone() if binding else None
+                actual=(parent['actual_state'] or parent['state']) if parent else None
+                check=dict(parent=rule['key'],external=True,binding=binding,rule=rule,
+                    runId=parent['run_id'] if parent else None,state=actual,
+                    endedAt=parent['ended_at'] if parent else None,childLastStartedAt=cutoff,decision='ACCEPTED')
+                parent_checks.append(check)
+                if parent and parent['run_id']:parents[rule['key']]=str(parent['run_id'])
+                if parent and actual not in NODE_DONE:
+                    check['decision']='WAIT_FOR_PARENT'
+                    blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='Parent outcome needs review' if actual=='UNKNOWN' else 'Waiting for parent completion'))
+                elif not parent or not accepts(actual,rule):
+                    check['decision']='MISSING_PARENT' if not parent else 'OUTCOME_REJECTED'
+                    state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='No parent execution was available when this run was requested' if not parent else 'Parent outcome or ALLOW rule does not permit execution'))
+                elif rule['parentMustBeNewer'] and cutoff and (parent['ended_at'] is None or parent['ended_at']<=cutoff):
+                    check['decision']='STALE_PARENT'
+                    state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state='STALE_PARENT',reason='Parent completed before the child last started'))
+            for rule in definition['parents']:
+                parent = nodes[rule['key']]
+                if parent['run_id']:
+                    parents[rule['key']]=str(parent['run_id'])
+                actual = parent['actual_state'] or parent['state']
+                check=dict(parent=rule['key'],external=False,rule=rule,runId=parent['run_id'],
+                    state=actual,endedAt=parent['ended_at'],childLastStartedAt=cutoff,decision='ACCEPTED')
+                parent_checks.append(check)
+                if parent['state'] in ('WAITING','ADMITTED','UNKNOWN'):
+                    check['decision']='PARENT_NEEDS_REVIEW' if parent['state']=='UNKNOWN' else 'WAIT_FOR_PARENT'
+                    blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='Parent outcome needs review' if parent['state']=='UNKNOWN' else 'Waiting for parent completion'))
+                elif not accepts(parent['state'],rule):
+                    check['decision']='OUTCOME_REJECTED'
+                    state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='Parent outcome or ALLOW rule does not permit execution'))
+                elif rule['parentMustBeNewer'] and cutoff and (parent['ended_at'] is None or parent['ended_at']<=cutoff):
+                    check['decision']='STALE_PARENT'
+                    state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state='STALE_PARENT',reason='Parent completed before the child last started'))
+        return dict(state=state,blockers=blockers,parents=parents,
+            parent_checks=parent_checks,related_checks=related_checks,guards=guards)
+
+    def planned_peers(self,conn,node,current_graph):
+        from psycopg.types.json import Jsonb
+        peers=conn.execute("""SELECT n.* FROM kumo_task_engine.cascade_nodes n
+            JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
+            WHERE n.execution_group_id=%s AND n.id<>%s AND n.state='WAITING' AND n.run_id IS NULL
+            AND c.state IN ('QUEUED','RUNNING','UNKNOWN') AND NOT c.cancel_requested
+            ORDER BY c.created_at,c.id""",(node['execution_group_id'],node['id'])).fetchall()
+        checks=[]
+        for peer in peers:
+            cascade=conn.execute('SELECT * FROM kumo_task_engine.cascades WHERE id=%s',(peer['cascade_id'],)).fetchone()
+            rows=conn.execute("""SELECT n.*,r.state AS actual_state,r.started_at,r.ended_at
+                FROM kumo_task_engine.cascade_nodes n LEFT JOIN kumo_task_engine.runs r ON r.id=n.run_id
+                WHERE n.cascade_id=%s""",(peer['cascade_id'],)).fetchall()
+            for row in rows:
+                if row['run_id']:row['state']=row['actual_state'] if row['actual_state'] in TERMINAL|{'UNKNOWN'} else 'ADMITTED'
+            definition=next(d for d in cascade['snapshot']['nodes'] if d['key']==peer['node_key'])
+            check=self.assess_node(conn,cascade,definition,peer,{r['node_key']:r for r in rows},current_graph)
+            conn.execute('UPDATE kumo_task_engine.cascade_nodes SET state=%s,blockers=%s,parent_runs=%s WHERE id=%s',
+                (check['state'],Jsonb(check['blockers']),Jsonb(check['parents']),peer['id']))
+            if check['state'] in NODE_DONE:
+                enqueue(conn,peer['cascade_id'])
+                record_decision(conn,'dependency','NODE_'+check['state'],graph_id=cascade['graph_id'],
+                    graph_revision=cascade['graph_revision'],cascade_id=cascade['id'],node_key=peer['node_key'],
+                    actor=self.owner,workflowName=definition['name'],blockers=check['blockers'],
+                    parentChecks=check['parent_checks'],parentRuns=check['parents'])
+            checks.append((peer,check))
+        return checks
+
     def evaluate(self, conn, cascade_id, evaluation_id=None):
         from psycopg.types.json import Jsonb
         cascade = conn.execute('SELECT * FROM kumo_task_engine.cascades WHERE id=%s', (cascade_id,)).fetchone()
+        share_planned(conn,cascade['graph_id'],cascade['graph_revision'],self.owner)
         current_graph=conn.execute('SELECT definition FROM kumo_task_engine.dependency_graphs WHERE id=%s',(cascade['graph_id'],)).fetchone()['definition']
         rows = conn.execute('''SELECT n.*,r.state AS actual_state,r.started_at,r.ended_at FROM kumo_task_engine.cascade_nodes n
             LEFT JOIN kumo_task_engine.runs r ON r.id=n.run_id WHERE n.cascade_id=%s''', (cascade_id,)).fetchall()
@@ -403,80 +549,36 @@ class DependencyWorker:
                     previousState=prior_states[definition['key']],state=node['state'],actualState=node['actual_state'],
                     reason='EXISTING_NATIVE_RUN' if node['run_id'] else 'NODE_ALREADY_RESOLVED')
                 continue
-            state, blockers, parents = 'WAITING', [], {}
-            parent_checks, related_checks, guards = [], [], []
-            if cascade['cancel_requested']:
-                state='CANCELLED';blockers=[dict(reason='Trial cancelled before admission')]
-            elif not definition['enabled'] or not definition['allow'] or not execution_plan(definition['plan'])['jobs']:
-                state='SKIPPED';blockers=[dict(reason='Workflow is disabled, disallowed or has no enabled jobs in this snapshot')]
-            else:
-                cutoff = conn.execute('SELECT MAX(started_at) AS cutoff FROM kumo_task_engine.runs WHERE workflow_key=%s', (node['workflow_key'],)).fetchone()['cutoff']
-                guards=cascade['snapshot'].get('guards',{}).get(definition['key'])
-                identity=cascade['snapshot'].get('workflowIds',{}).get(definition['key'])
-                if guards and 'catalog' in current_graph and identity in current_graph['workflowKeys']:
-                    from .admission import execution_scope
-                    current_scope=execution_scope(current_graph,identity,False)
-                    guards=sorted(set(guards)|set(current_scope['relatedKeys']))
-                if guards:
-                    from .admission import outstanding,relationship
-                    from .job_runs import job_keys
-                    for other in outstanding(conn,cascade['graph_id'],guards,exclude=cascade_id,
-                            job_ids=job_keys(definition),shared_all=cascade['snapshot'].get('executionKind')=='JOB_ONLY'):
-                        # Older adjacent queued work keeps its reservation;
-                        # unrelated levels do not block this workflow.
-                        blocks=bool(other['run_id'] or other['state']=='UNKNOWN' or (other['created_at'],str(other['cascade_id']))<(cascade['created_at'],str(cascade_id)))
-                        relation=relationship(cascade['snapshot'],definition['key'],other['node_key'])
-                        if relation=='RELATED':relation=relationship(current_graph,definition['key'],other['node_key'])
-                        related_checks.append(dict(cascadeId=other['cascade_id'],nodeKey=other['node_key'],
-                            runId=other['run_id'],state=other['actual_state'] or other['state'],
-                            relationship=relation,
-                            decision='WAIT_FOR_RELATED_EXECUTION' if blocks else 'NEWER_RESERVATION_YIELDS'))
-                        if blocks:
-                            blockers.append(dict(parent=other['name'],nodeKey=other['node_key'],relationship=related_checks[-1]['relationship'],
-                                cascadeId=str(other['cascade_id']),runId=str(other['run_id']) if other['run_id'] else None,
-                                state=other['actual_state'] or other['state'],reason='Waiting for related execution to complete'))
-                for rule in cascade['snapshot'].get('externalParents',{}).get(definition['key'],[]):
-                    binding=cascade['snapshot']['externalBindings'].get(rule['key'])
-                    parent=conn.execute('''SELECT n.*,r.state AS actual_state,r.ended_at FROM kumo_task_engine.cascade_nodes n
-                        LEFT JOIN kumo_task_engine.runs r ON r.id=n.run_id WHERE n.id=%s''',(binding,)).fetchone() if binding else None
-                    actual=(parent['actual_state'] or parent['state']) if parent else None
-                    check=dict(parent=rule['key'],external=True,binding=binding,rule=rule,
-                        runId=parent['run_id'] if parent else None,state=actual,
-                        endedAt=parent['ended_at'] if parent else None,childLastStartedAt=cutoff,decision='ACCEPTED')
-                    parent_checks.append(check)
-                    if parent and parent['run_id']:parents[rule['key']]=str(parent['run_id'])
-                    if parent and actual not in NODE_DONE:
-                        check['decision']='WAIT_FOR_PARENT'
-                        blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='Parent outcome needs review' if actual=='UNKNOWN' else 'Waiting for parent completion'))
-                    elif not parent or not accepts(actual,rule):
-                        check['decision']='MISSING_PARENT' if not parent else 'OUTCOME_REJECTED'
-                        state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='No parent execution was available when this run was requested' if not parent else 'Parent outcome or ALLOW rule does not permit execution'))
-                    elif rule['parentMustBeNewer'] and cutoff and (parent['ended_at'] is None or parent['ended_at']<=cutoff):
-                        check['decision']='STALE_PARENT'
-                        state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state='STALE_PARENT',reason='Parent completed before the child last started'))
-                for rule in definition['parents']:
-                    parent = nodes[rule['key']]
-                    if parent['run_id']:
-                        parents[rule['key']]=str(parent['run_id'])
-                    actual = parent['actual_state'] or parent['state']
-                    check=dict(parent=rule['key'],external=False,rule=rule,runId=parent['run_id'],
-                        state=actual,endedAt=parent['ended_at'],childLastStartedAt=cutoff,decision='ACCEPTED')
-                    parent_checks.append(check)
-                    if parent['state'] in ('WAITING','ADMITTED','UNKNOWN'):
-                        check['decision']='PARENT_NEEDS_REVIEW' if parent['state']=='UNKNOWN' else 'WAIT_FOR_PARENT'
-                        blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='Parent outcome needs review' if parent['state']=='UNKNOWN' else 'Waiting for parent completion'))
-                    elif not accepts(parent['state'],rule):
-                        check['decision']='OUTCOME_REJECTED'
-                        state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state=actual,reason='Parent outcome or ALLOW rule does not permit execution'))
-                    elif rule['parentMustBeNewer'] and cutoff and (parent['ended_at'] is None or parent['ended_at']<=cutoff):
-                        check['decision']='STALE_PARENT'
-                        state='BLOCKED';blockers.append(dict(parent=rule['key'],relationship='PARENT',state='STALE_PARENT',reason='Parent completed before the child last started'))
+            assessment=self.assess_node(conn,cascade,definition,node,nodes,current_graph)
+            state,blockers,parents=(assessment[k] for k in ('state','blockers','parents'))
+            parent_checks,related_checks,guards=(assessment[k] for k in ('parent_checks','related_checks','guards'))
+            if state=='WAITING' and not blockers:
+                peers=self.planned_peers(conn,node,current_graph)
+                for peer,check in peers:
+                    if check['state']=='WAITING':
+                        blockers.extend(dict(b,cascadeId=str(peer['cascade_id'])) for b in check['blockers'])
                 if not blockers:
                     plan = execution_plan(definition['plan'],definition.get('retainedJobs',{}))
                     run = self.store.submit_in_transaction(conn, dict(plan,workflowKey=node['workflow_key'],requestId='dep:'+str(cascade_id)+':'+definition['key']),
                                                            cascade['requested_by'], dependency_admission=True)
                     node['run_id']=uuid.UUID(run['runId']);state='ADMITTED'
                     self.store.event(conn,node['run_id'],'DEPENDENCY_ADMITTED',cascadeId=str(cascade_id),node=definition['key'],parentRuns=parents,graphRevision=cascade['graph_revision'])
+                    for peer,check in peers:
+                        if check['state']!='WAITING':continue
+                        conn.execute("""UPDATE kumo_task_engine.cascade_nodes SET run_id=%s,state='ADMITTED',
+                            blockers='[]',parent_runs=%s WHERE id=%s""",(node['run_id'],Jsonb(check['parents']),peer['id']))
+                        enqueue(conn,peer['cascade_id'])
+                        record_decision(conn,'dependency','PLANNED_RUN_REUSED',graph_id=cascade['graph_id'],
+                            graph_revision=cascade['graph_revision'],cascade_id=peer['cascade_id'],node_key=definition['key'],
+                            run_id=node['run_id'],evaluation_id=evaluation_id,actor=self.owner,
+                            sharedWithCascadeId=cascade_id,parentRuns=check['parents'],parentChecks=check['parent_checks'])
+                        self.store.event(conn,node['run_id'],'DEPENDENCY_ADMITTED',cascadeId=str(peer['cascade_id']),
+                            node=definition['key'],parentRuns=check['parents'],graphRevision=cascade['graph_revision'],shared=True)
+            if state in NODE_DONE:
+                for peer in conn.execute("""SELECT cascade_id FROM kumo_task_engine.cascade_nodes
+                    WHERE execution_group_id=%s AND cascade_id<>%s AND state='WAITING'""",
+                    (node['execution_group_id'],cascade_id)).fetchall():
+                    enqueue(conn,peer['cascade_id'])
             node['state']=state
             conn.execute('UPDATE kumo_task_engine.cascade_nodes SET state=%s,run_id=%s,blockers=%s,parent_runs=%s WHERE cascade_id=%s AND node_key=%s',
                          (state,node['run_id'],Jsonb(blockers),Jsonb(parents),cascade_id,definition['key']))

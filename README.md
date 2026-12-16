@@ -239,6 +239,17 @@ same PostgreSQL transaction, including waiting executions in other groups.
 Disabling a workflow pauses its schedule; accepted work retains its snapshot.
 Imported schedules stay inactive until explicitly enabled. Standalone trial
 schedules retain their earlier overlap policy.
+
+Overlapping catalog plans share each workflow that is still **Planned** and
+uses the same configuration revision. The shared execution waits for the
+required parents of every participating plan, then creates one run and one
+set of job attempts. Each plan keeps its own parent bindings and history, with
+the same execution outcome and log. Already admitted executions, independent
+job runs and recovery plans remain separate. Cancelling one plan withdraws its
+participation; the shared run continues while another plan still needs it.
+Migration `012_shared_planned_runs.sql` retains existing plans and history;
+the dispatcher also coalesces compatible Planned entries accepted before upgrade.
+
 The DEV catalog schedule migration registers every saved cron/timezone as a
 paused backend schedule, including intent for disabled workflows. It preserves
 existing PostgreSQL schedule edits, configuration revisions and execution history.
@@ -469,8 +480,9 @@ For catalog schedules, an existing queued workflow can fulfill a due occurrence
 only when its frozen group contains every requested downstream workflow and
 uses the current catalog revision. A manual workflow-only run cannot absorb a
 schedule requiring descendants. The scheduler creates a separate queued group
-and leaves the manual snapshot intact; the normal overlap rules determine when
-each workflow can start. Compatible queued groups still share due occurrences.
+and leaves the manual snapshot intact. Any workflows still Planned in both
+groups can share execution without losing the scheduled group's descendants.
+Compatible queued groups still share due occurrences.
 Groups with cancellation already requested are excluded from reuse, including
 their waiting descendants. A newly due occurrence gets a separate group and
 retains its own cancellation state. It waits for conflicting native work to

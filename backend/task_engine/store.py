@@ -203,9 +203,10 @@ class Store:
     @staticmethod
     def recovery_decision(conn,run_id,decision,*,actor=None,**facts):
         from .decisions import record
-        node=conn.execute('''SELECT n.cascade_id,n.node_key,c.graph_id,c.graph_revision FROM kumo_task_engine.cascade_nodes n
-            JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id WHERE n.run_id=%s''',(run_id,)).fetchone()
-        record(conn,'native-recovery',decision,run_id=run_id,actor=actor,**(node or {}),**facts)
+        nodes=conn.execute('''SELECT n.cascade_id,n.node_key,c.graph_id,c.graph_revision FROM kumo_task_engine.cascade_nodes n
+            JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id WHERE n.run_id=%s''',(run_id,)).fetchall()
+        for node in nodes or [{}]:
+            record(conn,'native-recovery',decision,run_id=run_id,actor=actor,**node,**facts)
 
     def refresh(self,conn,run_id):
         run=conn.execute('SELECT * FROM kumo_task_engine.runs WHERE id=%s',(run_id,)).fetchone()
