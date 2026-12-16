@@ -8,6 +8,7 @@ import ActionIcon from './ActionIcon.jsx'
 import DependencyNote, { NoteDialog, noteNode, readNotes, serializeNotes } from './DependencyNote.jsx'
 import { dependencyCondition, dependencyConditions, workflowParentIssue } from '../utils/orchestrationDependencies.js'
 import { dependencyScope } from '../utils/workflowDag.js'
+import { connectionPlans, workflowPlans } from '../utils/dependencyPlans.js'
 import '../pages/WorkflowFlow.css'
 import './DependencyCanvas.css'
 
@@ -39,10 +40,21 @@ function ConnectionCancellation({ canvas, disabled, onCancel }) {
   }, [canvas, disabled, onCancel, store])
   return null
 }
-function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, interactionWidth }) {
+function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd, interactionWidth, data }) {
   const midX = (sourceX + targetX) / 2, midY = (sourceY + targetY) / 2
+  const dx = targetX - sourceX, dy = targetY - sourceY, length = Math.hypot(dx, dy) || 1
   // A vertex halfway along the straight path anchors the direction arrow there.
-  return <BaseEdge id={id} path={`M ${sourceX} ${sourceY} L ${midX} ${midY} L ${targetX} ${targetY}`} style={style} markerMid={markerEnd} interactionWidth={interactionWidth} />
+  return <>
+    {data.plans.map((plan, index) => {
+      const offset = (6 + Math.floor(index / 2) * 5) * (index % 2 ? -1 : 1)
+      const x = -dy / length * offset, y = dx / length * offset
+      return <path key={plan.cascadeId} className="dependency-plan-line" data-plan-id={plan.cascadeId} aria-hidden="true" pointerEvents="none"
+        d={`M ${sourceX + x} ${sourceY + y} L ${targetX + x} ${targetY + y}`} fill="none"
+        style={{ stroke: plan.color, strokeWidth: 3, strokeLinecap: 'round', strokeDasharray: style.strokeDasharray,
+          opacity: data.highlightedPlan && data.highlightedPlan !== plan.cascadeId ? 0.1 : 0.9 }} />
+    })}
+    <BaseEdge id={id} path={`M ${sourceX} ${sourceY} L ${midX} ${midY} L ${targetX} ${targetY}`} style={style} markerMid={markerEnd} interactionWidth={interactionWidth} />
+  </>
 }
 const edgeTypes = { straight: DependencyEdge }
 const outcomePorts = [
@@ -101,6 +113,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const disabled = externalDisabled || Boolean(noteDialog)
   const [connectionSource, setConnectionSource] = useState(null)
   const [notice, setNotice] = useState('')
+  const [selectedPlan, setSelectedPlan] = useState(null)
+  const [previewPlan, setPreviewPlan] = useState(null)
   const workflows = useMemo(() => rows.filter(row => !row.jobId && row.id === row.workflowId), [rows])
   const rules = useMemo(() => rows.filter(row => !row.jobId && row.parentId), [rows])
   const technologies = useMemo(() => workflowTechnologies(rows, jobs), [rows, jobs])
@@ -157,6 +171,22 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   }, [positions, noteSnapshot, dragging, layoutEpoch, onLayoutChange])
 
   const members = useMemo(() => new Set(workflowIds || workflows.map(row => row.workflowId)), [workflowIds, workflows])
+  const plansByWorkflow = useMemo(() => new Map(workflows.map(row => [row.workflowId, workflowPlans(liveRows?.get(row.workflowId))])), [workflows, liveRows])
+  const activePlans = useMemo(() => {
+    const plans = new Map()
+    for (const [workflowId, entries] of plansByWorkflow) {
+      if (!members.has(workflowId)) continue
+      for (const plan of entries) {
+        if (!plans.has(plan.cascadeId)) plans.set(plan.cascadeId, { ...plan, workflowId, workflowCount: 0 })
+        plans.get(plan.cascadeId).workflowCount++
+      }
+    }
+    return [...plans.values()].sort((a, b) => a.planNumber - b.planNumber)
+  }, [plansByWorkflow, members])
+  const highlightedPlan = [previewPlan, selectedPlan].find(id => activePlans.some(plan => plan.cascadeId === id)) || null
+  useEffect(() => {
+    if (selectedPlan && !activePlans.some(plan => plan.cascadeId === selectedPlan)) setSelectedPlan(null)
+  }, [activePlans, selectedPlan])
   const results = useMemo(() => workflows.filter(row => members.has(row.workflowId) && row.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name)), [workflows, query, members])
   const matches = useMemo(() => {
@@ -319,7 +349,10 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const definition = definitions?.find(row => String(row.WORKFLOW_ID) === node.id)
     const input = { port: 'input', color: '#88a99c' }
     const reference = referenceIds.has(node.id)
+    const plans = plansByWorkflow.get(node.id) || []
+    const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
     return { ...node, type: reference ? 'reference' : 'workflow', position: referencePositions.get(node.id) || node.position,
+      style: { ...node.style, opacity: faded ? 0.25 : undefined },
       hidden: !visibleIds.has(node.id), draggable: !disabled && !reference, selectable: !reference, focusable: !reference, connectable: !disabled && !reference,
       selected: !reference && node.selected, zIndex: node.selected && !reference ? 12 : 11,
       ariaLabel: reference ? `${workflow.name}: External dependency, read-only` : undefined,
@@ -327,9 +360,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onKeyDownCapture: event => { if (!reference && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) onInspect?.(node.id) } },
       data: { label: workflow.name, description: definition?.WORKFLOW_GROUP || 'Dependency configuration', tone: 'neutral',
         technologies: technologies.get(node.id) || [], status: dependencyWorkflowStatus(liveRows?.get(node.id)), enabled: definition?.IS_ENABLED ?? liveRows?.get(node.id)?.IS_ENABLED,
-        plans: [...new Map((liveRows?.get(node.id)?.requests || []).filter(plan => plan.cascadeId && plan.planNumber != null)
-          .map(plan => [plan.cascadeId, plan])).values()].sort((a, b) => a.planNumber - b.planNumber),
-        onOpenPlan: reference ? undefined : planId => onInspect?.(node.id, planId),
+        plans, onPreviewPlan: setPreviewPlan,
+        onOpenPlan: reference ? undefined : planId => { setSelectedPlan(planId); onInspect?.(node.id, planId) },
         dependencyEditor: true, parentCount: rules.filter(row => row.workflowId === node.id).length,
         jobCount: rows.filter(row => row.jobId && row.workflowId === node.id).length,
         inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: !reference && Boolean(node.selected), reference, disabled: disabled || reference } }
@@ -338,12 +370,14 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const port = rulePort(row), color = port.lineColor || port.color
     const reference = referenceIds.has(row.parentId) || referenceIds.has(row.workflowId)
     const visible = visibleIds.has(row.parentId) && visibleIds.has(row.workflowId) && (matches.has(row.parentId) || matches.has(row.workflowId))
+    const plans = reference ? [] : connectionPlans(plansByWorkflow.get(row.parentId) || [], plansByWorkflow.get(row.workflowId) || [])
+    const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
     return { id: row.id, source: row.parentId, target: row.workflowId, sourceHandle: `out-${port.port}`, targetHandle: 'in-input',
       hidden: !visible, type: 'straight', zIndex: 10, selectable: !reference, focusable: !reference,
-      data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
+      data: { reference, plans, highlightedPlan }, className: reference ? 'dependency-reference-edge' : undefined,
       ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
       domAttributes: { onKeyDown: event => { if (!disabled && !reference && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
-      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
+      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: faded ? 0.12 : reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
   })
   function connect(connection) {
     if (disabled || !members.has(connection.source) || !members.has(connection.target)) return
@@ -397,6 +431,22 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       </div>
     </div>
     {viewTabs}
+    {activePlans.length > 0 && <section className="dependency-plan-legend" aria-label="Active plan colors">
+      <div className="dependency-plan-legend-heading"><strong>Active plans</strong><small>Matching colors belong to the same plan. Hover to trace; click a dot for details.</small></div>
+      <div className="dependency-plan-legend-items">
+        {activePlans.map(plan => <div key={plan.cascadeId} className={`dependency-plan-key${highlightedPlan === plan.cascadeId ? ' is-highlighted' : ''}`} style={{ '--plan-color': plan.color }}>
+          <button type="button" className="dependency-plan-select" aria-label={`Highlight plan ${plan.planNumber}`} aria-pressed={selectedPlan === plan.cascadeId}
+            onMouseEnter={() => setPreviewPlan(plan.cascadeId)} onMouseLeave={() => setPreviewPlan(null)}
+            onFocus={() => setPreviewPlan(plan.cascadeId)} onBlur={() => setPreviewPlan(null)}
+            onClick={() => setSelectedPlan(current => current === plan.cascadeId ? null : plan.cascadeId)}>
+            <span className={`dependency-plan-dot is-${plan.shape}`} aria-hidden="true" /><span>Plan {plan.planNumber}<small>{plan.workflowCount} {plan.workflowCount === 1 ? 'workflow' : 'workflows'} in worksheet</small></span>
+          </button>
+          <button type="button" className="dependency-plan-open" aria-label={`Open plan ${plan.planNumber}`} title="Open saved plan and decisions"
+            onClick={() => { setSelectedPlan(plan.cascadeId); onInspect?.(plan.workflowId, plan.cascadeId) }}>↗</button>
+        </div>)}
+        {selectedPlan && <button type="button" className="dependency-plan-reset" onClick={() => { setSelectedPlan(null); setPreviewPlan(null) }}>Show all plans</button>}
+      </div>
+    </section>}
     <div className="visually-hidden" role="status" aria-live="polite">{connectionSource ? `Connect ${connectionSource.port.label.toLowerCase()} from ${workflows.find(row => row.id === connectionSource.nodeId)?.name} to a child.` : ''}</div>
     {noteDialog && <NoteDialog note={noteDialog.note} onClose={() => setNoteDialog(null)} onSave={values => {
       if (noteDialog.note) setNodes(current => current.map(node => node.id === noteDialog.note.id ? { ...node, data: { ...node.data, ...values } } : node))

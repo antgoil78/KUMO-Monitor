@@ -13,11 +13,30 @@
 .dependency-toolbar-actions .od-refresh { padding: 6px 10px; font-size: 17px; }
 .dependency-canvas-editor .dependency-canvas { position: relative; flex: 1; height: auto; min-height: 0; border-color: #b6d2c7; background: #edf4f0; }
 .dependency-workflow { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; color: #41665c; cursor: grab; }
-.dependency-plan-numbers { position: absolute; bottom: calc(100% + 9px); display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 100%; max-height: 100px; overflow-y: auto; padding: 3px; cursor: default; }
-.dependency-plan-number { display: grid; place-items: center; flex: 0 0 var(--plan-size); width: var(--plan-size); height: var(--plan-size); padding: 0; border: 2px solid #4e967e; border-radius: 50%; background: #fff; color: #285447; font: 600 12px/1 ui-sans-serif, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
-.dependency-plan-number:hover { background: #dbede4; }
-.dependency-plan-number:focus-visible { outline: 3px solid #285447; outline-offset: 2px; }
-.corona-preview .dependency-canvas .dependency-plan-number { border-radius: 50% !important; }
+.dependency-plan-markers { position: absolute; bottom: calc(100% + 9px); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 100%; max-height: 100px; overflow-y: auto; padding: 3px; cursor: default; }
+.dependency-canvas .dependency-plan-marker { display: grid; place-items: center; flex: 0 0 25px; width: 25px; height: 25px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.dependency-plan-dot { display: block; flex-shrink: 0; width: 14px; height: 14px; background: var(--plan-color); box-shadow: inset 0 0 0 1px #0002; }
+.dependency-plan-dot.is-circle { border-radius: 50%; }
+.dependency-plan-dot.is-diamond { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.dependency-plan-dot.is-square { border-radius: 2px; }
+.dependency-plan-marker:hover .dependency-plan-dot { transform: scale(1.2); }
+.dependency-plan-marker:focus-visible { outline: 2px solid var(--plan-color); outline-offset: 1px; }
+.corona-preview .dependency-plan-dot.is-circle { border-radius: 50% !important; }
+.dependency-plan-stripes { position: absolute; top: 7px; left: 12px; right: 12px; display: flex; gap: 3px; height: 4px; pointer-events: none; }
+.dependency-plan-stripes span { flex: 1; min-width: 0; }
+.dependency-plan-legend { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 10px 12px; border: 1px solid #c1d5cc; background: #f9fcfa; margin-bottom: 8px; color: #355f52; }
+.dependency-plan-legend-heading { display: grid; gap: 4px; }
+.dependency-plan-legend-heading strong { font-size: 12px; font-weight: 600; }
+.dependency-plan-legend-heading small { font-size: 11px; color: #60796e; }
+.dependency-plan-legend-items { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; max-height: 128px; overflow-y: auto; }
+.dependency-plan-key { display: flex; border: 1px solid #cfddd6; background: #fff; }
+.dependency-plan-key.is-highlighted { border-color: var(--plan-color); box-shadow: 0 0 0 1px var(--plan-color); }
+.dependency-plan-legend .dependency-plan-select { display: flex; align-items: center; gap: 9px; border: 0; background: transparent; color: #355f52; padding: 6px 9px; font-size: 12px; text-align: left; cursor: pointer; }
+.dependency-plan-select small { display: block; margin-top: 2px; color: #60796e; font-size: 10px; }
+.dependency-plan-legend .dependency-plan-open { padding: 5px 9px; border: 0; border-left: 1px solid #e0e9e4; background: transparent; color: #355f52; font-size: 17px; cursor: pointer; }
+.dependency-plan-legend .dependency-plan-reset { padding: 7px 10px; border: 1px solid #c1d5cc; background: #fff; color: #355f52; font-size: 12px; cursor: pointer; }
+.dependency-plan-legend button:hover { background: #edf4f0; }
+.dependency-plan-legend button:focus-visible { outline: 2px solid var(--plan-color, #355f52); outline-offset: 2px; }
 .dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border: 2px solid #78bca6; border-radius: 12px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
 .dependency-canvas .dependency-workflow-tile.is-mixed { width: 144px; }
 .dependency-workflow:hover .dependency-workflow-tile { border-color: #419a7c; }

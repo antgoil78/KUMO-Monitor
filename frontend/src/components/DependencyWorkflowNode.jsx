@@ -26,11 +26,15 @@ export default function DependencyWorkflowNode({ data }) {
     }
   }
   return <div className={`dependency-workflow${data.isRelationshipFocus ? ' relationship-focus' : ''}${data.enabled === false ? ' is-disabled' : ''}${data.reference ? ' is-reference' : ''}`} title={`${data.label}\n${data.reference ? 'Outside this worksheet · Read-only dependency' : data.status.label}${!data.reference && data.enabled === false ? '\nWorkflow disabled' : ''}`}>
-    {!data.reference && data.plans?.length > 0 && <nav className="dependency-plan-numbers nodrag nopan nowheel" aria-label={`Active plans for ${data.label}`} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-      {data.plans.map(plan => <button key={plan.cascadeId} type="button" className="dependency-plan-number" style={{ '--plan-size': `${Math.max(28, String(plan.planNumber).length * 7 + 10)}px` }}
-        aria-label={`Open plan ${plan.planNumber} for ${data.label}`} title={`Plan ${plan.planNumber} · ${plan.planStatus || plan.status}`} onClick={event => { event.stopPropagation(); data.onOpenPlan?.(plan.cascadeId) }}>{plan.planNumber}</button>)}
+    {!data.reference && data.plans?.length > 0 && <nav className="dependency-plan-markers nodrag nopan nowheel" aria-label={`Active plans for ${data.label}`} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+      {data.plans.map(plan => <button key={plan.cascadeId} type="button" className="dependency-plan-marker" style={{ '--plan-color': plan.color }} data-plan-id={plan.cascadeId}
+        aria-label={`Open plan ${plan.planNumber} for ${data.label}`} title={`Plan ${plan.planNumber} · ${plan.planStatus || plan.status} · Click for details`}
+        onMouseEnter={() => data.onPreviewPlan?.(plan.cascadeId)} onMouseLeave={() => data.onPreviewPlan?.(null)}
+        onFocus={() => data.onPreviewPlan?.(plan.cascadeId)} onBlur={() => data.onPreviewPlan?.(null)}
+        onClick={event => { event.stopPropagation(); data.onOpenPlan?.(plan.cascadeId) }}><span className={`dependency-plan-dot is-${plan.shape}`} aria-hidden="true" /></button>)}
     </nav>}
     <div className={`dependency-workflow-tile workflow-flow-group-icon${kinds.length > 1 ? ' is-mixed' : ''}`} style={{ width: dependencyTileWidth(data.technologies) }}>
+      {!data.reference && data.plans?.length > 0 && <div className="dependency-plan-stripes" aria-hidden="true">{data.plans.map(plan => <span key={plan.cascadeId} style={{ background: plan.color }} />)}</div>}
       {data.inputs.map(input => <Handle key={input.port} id={`in-${input.port}`} type="target" position={Position.Left}
         className="workflow-flow-handle visible dependency-port dependency-port-input" style={{ top: '50%', background: input.color }}
         isConnectable={!data.disabled} isConnectableStart={false} isConnectableEnd={!data.disabled} title={`Dependency input for ${data.label}`} aria-label={`Dependency input for ${data.label}`}

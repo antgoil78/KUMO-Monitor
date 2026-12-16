@@ -251,8 +251,14 @@ Migration `012_shared_planned_runs.sql` retains existing plans and history;
 the dispatcher also coalesces compatible Planned entries accepted before upgrade.
 
 Each accepted plan has a stable number, shared by every workflow in that plan.
-Dependencies shows active plan numbers as circles above each workflow. Click a
-number to open that exact saved plan in the bottom panel. **Plan history** on
+Dependencies shows colored dots above each workflow and matching parallel lines
+along the plan's saved dependency connections. Multiple dots and stripes mark
+workflows shared by multiple plans. Colors stay consistent across worksheets and
+refreshes; marker shapes distinguish plans when the color palette repeats.
+Hover or focus a dot or legend entry to trace one plan; select a legend entry
+to keep it highlighted, or **Show all plans** to restore the full view. Click a
+workflow's dot to open that exact saved plan in the bottom panel. The legend
+retains plan numbers for lookup. **Plan history** on
 the Dependencies toolbar lists all saved plans; the same control in a workflow's
 Execution plans tab filters history to that workflow. Search by plan number,
 workflow or user, filter by status, and page back to completed plans. Each entry
