@@ -111,6 +111,9 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   }, [source])
   async function save() {
     if (rulesDirty && errors.length) return
+    // Persist automatic positions before changed edges can produce a new layout
+    // on reload, even when the user has not moved a node by hand.
+    const persistLayout = layoutDirty || (rulesDirty && JSON.stringify(layoutDraft) !== JSON.stringify(layoutData?.layout))
     setSaving(true); setError(''); setMessage('')
     let rulesSaved = false
     try {
@@ -119,12 +122,15 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
         accept(data)
         rulesSaved = true
       }
-      if (layoutDirty) {
+      if (persistLayout) {
         const visual = await configurationApiClient.saveDependencyLayout({ layout: layoutDraft, revision: layoutRevision })
-        setLayoutRevision(visual.revision); setSavedLayout(structuredClone(layoutDraft))
+        setLayoutData(visual); setLayoutRevision(visual.revision); setSavedLayout(structuredClone(layoutDraft))
       }
       setMessage(`Changes saved to ${trial ? 'PostgreSQL' : 'Snowflake'}. Layout is shared with all users.`)
-    } catch (failure) { setError(`${rulesSaved ? 'Dependency rules were saved. The layout could not be saved: ' : ''}${failure.message}`) }
+    } catch (failure) {
+      if (rulesSaved && persistLayout && !layoutDirty) setSavedLayout(structuredClone(layoutData.layout))
+      setError(`${rulesSaved ? 'Dependency rules were saved. The layout could not be saved: ' : ''}${failure.message}`)
+    }
     finally { setSaving(false) }
   }
   function actionReasons(workflow) {
@@ -192,19 +198,19 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     <header className="od-heading"><h1>Dependency configuration</h1></header>
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
     {!catalog && feedback}
-    {catalog && layoutData && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} disabled={busy} initialQuery={workflowName} feedback={feedback}
+    {catalog && layoutData && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} onWorkflowMenuOpen={source === 'POSTGRES' ? live.refresh : undefined} disabled={busy} initialQuery={workflowName} feedback={feedback}
       historyAction={<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button>}
       actions={<>
         <button className="button primary" type="button" disabled={busy || !dirty || (rulesDirty && errors.length > 0)} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
         {dirty && <button className="button" type="button" disabled={busy} onClick={() => { setRows(structuredClone(saved)); canvas.current?.restoreLayout(savedLayout); setLayoutDraft(structuredClone(savedLayout)); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button>}
-        <button className="button od-refresh" type="button" aria-label="Refresh" title="Refresh" disabled={busy || dirty} onClick={load}>↻</button>
+        <button className="button od-refresh" type="button" aria-label="Refresh" title="Refresh" disabled={busy || dirty} onClick={() => { live.refresh(); load() }}>↻</button>
         {returnContext && <button className="button" type="button" disabled={busy || dirty} onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}
       </>}
-      onAdd={(workflow, parentId, onAdded, initialRules) => setDialog({ type: 'connection', workflow, parentId, onAdded, initialRules })}
+      onAdd={(workflow, parentId, initialRules) => setDialog({ type: 'connection', workflow, parentId, initialRules })}
       onEdit={rule => setDialog({ type: 'connection', workflow: workflows.find(row => row.id === rule.workflowId), rule })} />}
     {dialog?.type === 'connection' && <ConnectionDialog trial={trial} workflow={dialog.workflow} rows={workflows} parentId={dialog.parentId} rule={dialog.rule} initialRules={dialog.initialRules} onClose={() => setDialog(null)}
       onRemove={() => { setRows(current => removeWorkflowParent(current, dialog.rule.id)); setMessage('Connection removed from draft. Save changes to apply.'); setDialog(null) }}
-      onAdd={values => { setRows(current => dialog.rule ? current.map(row => row.id === dialog.rule.id ? values : row) : addWorkflowParent(current, dialog.workflow.workflowId, values)); dialog.onAdded?.(values.parentId); setMessage(`Connection ${dialog.rule ? 'rules updated in' : 'added to'} draft. Save changes to apply.`); setDialog(null) }} />}
+      onAdd={values => { setRows(current => dialog.rule ? current.map(row => row.id === dialog.rule.id ? values : row) : addWorkflowParent(current, dialog.workflow.workflowId, values)); setMessage(`Connection ${dialog.rule ? 'rules updated in' : 'added to'} draft. Save changes to apply.`); setDialog(null) }} />}
     {dialog?.type === 'history' && <Dialog title="Configuration history" onClose={() => setDialog(null)}>
       {catalog.revisions?.length > 0 ? <ol className="od-history">{catalog.revisions.map(item => <li key={item.revision}><strong>Revision {item.revision}</strong><span>{item.changed_by}</span><time dateTime={item.changed_at}>{new Date(item.changed_at).toLocaleString()}</time></li>)}</ol> : <p className="od-help">No configuration history is available{revision ? ` for revision ${revision}` : ''}.</p>}
     </Dialog>}
