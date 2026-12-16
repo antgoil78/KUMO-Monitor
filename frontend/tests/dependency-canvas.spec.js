@@ -31,6 +31,11 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
       state.monitorRequests++
       if (state.rejectMonitor) return route.fulfill({ status: 503, json: { error: 'Monitor unavailable' } })
       body = { ok: true, rows: state.monitorRows, submissions: [], runsEnabled: state.runsEnabled, configurationRevision: options.revision == null ? undefined : configuration.revision }
+      if (state.monitorGate) {
+        const gate = state.monitorGate
+        state.monitorGate = null
+        await gate
+      }
     }
     if (/\/graphs\/graph\/runs$|\/recover$|\/recovery-plan$|\/recover-jobs$|\/configuration\/workflows\/[^/]+$/.test(pathname)) {
       const payload = request.postData() ? request.postDataJSON() : null
@@ -776,17 +781,6 @@ test('history opens above the full-height canvas without changing its layout or 
   expect(state.errors).toEqual([])
 })
 
-async function expectChildPlaced(page, before, childId, parentId) {
-  await expect.poll(async () => (await canvasState(page)).positions[childId]).not.toEqual(before.positions[childId])
-  const after = await canvasState(page)
-  expect(after.viewport).toEqual(before.viewport)
-  for (const [id, location] of Object.entries(before.positions)) {
-    if (id !== childId) expect(after.positions[id]).toEqual(location)
-  }
-  const child = await node(page, childId).boundingBox(), parent = await node(page, parentId).boundingBox()
-  expect(child.x).toBeGreaterThan(parent.x + parent.width)
-}
-
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
   test(`dragging an outcome line opens rules and saves a shared draft to ${source}`, async ({ page }) => {
     const state = await setup(page, source)
@@ -807,7 +801,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     if (source === 'SNOWFLAKE') await dialog.getByLabel('SQL condition', { exact: true }).fill('SELECT TRUE')
     if (source === 'SNOWFLAKE') await page.screenshot({ path: test.info().outputPath('parent-rules-dialog.png'), fullPage: true })
     await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
-    await expectChildPlaced(page, before, 'child', 'a')
+    await expect.poll(() => canvasState(page)).toEqual(before)
     const placedPositions = (await canvasState(page)).positions
     await expect(page.locator('.react-flow__edge')).toHaveCount(1)
     await expect(page.locator('.react-flow__edge')).toHaveClass(/react-flow__edge-straight/)
@@ -827,6 +821,25 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     expect(state.errors).toEqual([])
   })
 }
+
+test('connection position persistence can be retried without saving the rules twice', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  const before = (await canvasState(page)).positions
+  state.rejectLayoutSave = true
+  await connect(page, 'child', 'a')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Dependency rules were saved. The layout could not be saved:')
+  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+  state.rejectLayoutSave = false
+  await saveChanges(page)
+  expect(state.submissions).toHaveLength(1)
+  expect(state.layoutSubmissions).toHaveLength(1)
+  await page.reload()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+  expect((await canvasState(page)).positions).toEqual(before)
+  expect(state.errors).toEqual([])
+})
 
 test('cancel restores the card and existing connections can be edited, removed and discarded', async ({ page }) => {
   const state = await setup(page)
@@ -902,19 +915,16 @@ test('duplicates and cycles are rejected; multiple parents and failed saves reta
   await page.screenshot({ path: test.info().outputPath('dependency-canvas.png'), fullPage: true })
 })
 
-test('a connected child uses the next free position to the right without moving its sibling or viewport', async ({ page }) => {
+test('new connections preserve child, sibling and viewport positions', async ({ page }) => {
   const state = await setup(page)
   const before = await canvasState(page)
   await connect(page, 'b', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
-  await expectChildPlaced(page, before, 'b', 'a')
+  await expect.poll(() => canvasState(page)).toEqual(before)
   const withSibling = await canvasState(page)
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
-  await expectChildPlaced(page, withSibling, 'child', 'a')
-  const sibling = await node(page, 'b').boundingBox(), child = await node(page, 'child').boundingBox()
-  expect(child.y).toBeGreaterThan(sibling.y + sibling.height)
-  expect(child.x).toBeCloseTo(sibling.x, 3)
+  await expect.poll(() => canvasState(page)).toEqual(withSibling)
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
 })
@@ -929,7 +939,7 @@ test('the drawn line fixes the parent and new connections use DEP with Allow ena
   await expect(dialog.getByLabel('Trigger', { exact: true })).toHaveCount(0)
   await expect(dialog.getByLabel('Allow', { exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
-  await expectChildPlaced(page, before, 'child', 'b')
+  await expect.poll(() => canvasState(page)).toEqual(before)
   await page.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(page.locator('.od-message')).toContainText('saved')
   expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ parentId: 'b', trigger: 'DEP', allow: true })
@@ -951,7 +961,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       await expect(dialog.getByRole('combobox', { name: 'Child condition' })).toHaveValue(outcome === 'failure' ? 'OnError' : 'Unconditional')
       expect(await canvasState(page)).toEqual(before)
       await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
-      await expectChildPlaced(page, before, 'child', 'a')
+      await expect.poll(() => canvasState(page)).toEqual(before)
       const edge = page.locator('.react-flow__edge')
       await expect(edge).toHaveCount(1)
       const path = edge.locator('.react-flow__edge-path')
@@ -1033,6 +1043,36 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await editConnection(page)
     await expect(select).toHaveValue('Unconditional')
     await expect(page.getByRole('dialog').getByRole('checkbox')).toBeChecked()
+    expect(state.errors).toEqual([])
+  })
+}
+
+for (const source of ['SNOWFLAKE', 'POSTGRES']) {
+  test(`parent freshness switches connection dashes immediately and persists in ${source}`, async ({ page }) => {
+    const state = await setup(page, source, initialRows.map(row => row.id === 'child' ? {
+      ...row, parentId: 'a', trigger: 'DEP', success: true, warning: false, error: false, parentMustBeNewer: true
+    } : row))
+    const edge = page.locator('.react-flow__edge[data-id="child"]')
+    const path = edge.locator('.react-flow__edge-path')
+    await expect(path).toHaveCSS('stroke-dasharray', 'none')
+    const before = await canvasState(page)
+    await editConnection(page)
+    await page.getByRole('dialog').getByRole('checkbox').uncheck()
+    await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
+    await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
+    await expect(path).toHaveCSS('stroke', 'rgb(106, 190, 158)')
+    await expect(edge).toHaveAttribute('aria-label', /Parent freshness not required/)
+    expect(await canvasState(page)).toEqual(before)
+    await saveChanges(page)
+    expect(state.submissions[0].rows.find(row => row.id === 'child').parentMustBeNewer).toBe(false)
+    await page.reload()
+    await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
+    await editConnection(page)
+    await page.getByRole('dialog').getByRole('checkbox').check()
+    await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
+    await expect(path).toHaveCSS('stroke-dasharray', 'none')
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+    await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
     expect(state.errors).toEqual([])
   })
 }
@@ -1125,6 +1165,43 @@ test('right-click runs either saved scope directly without a plan dialog or movi
   expect(state.actions[0].payload.requestId).not.toBe(state.actions[1].payload.requestId)
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
+})
+
+for (const status of ['SUCCESS', 'FAILED']) {
+  test(`right-click refreshes a finished ${status} run even while an older status request is delayed`, async ({ page }) => {
+    const state = await actionFixture(page, { canRun: false, runUnavailable: 'Workflow is already running.',
+      run: { status: 'RUNNING', requestId: 'old-request' }, planning: { status: 'RUNNING' } })
+    const previous = state.monitorRequests
+    let release
+    state.monitorGate = new Promise(resolve => { release = resolve })
+    await expect.poll(() => state.monitorRequests).toBeGreaterThan(previous)
+    state.monitorRows = state.monitorRows.map(row => ({ ...row, canRun: true, runUnavailable: '',
+      run: { status, requestId: 'old-request' }, planning: { status: 'NO PLAN' } }))
+    const menu = await workflowMenu(page)
+    try {
+      await expect(menu.getByRole('button', { name: 'Run only this workflow', exact: true })).toBeEnabled()
+      await expect(menu.getByRole('button', { name: 'Run with downstream dependencies', exact: true })).toBeEnabled()
+    } finally { release() }
+    // A late pre-completion response must not restore the old start restriction.
+    await expect(menu.getByRole('button', { name: 'Run only this workflow', exact: true })).toBeEnabled()
+    await menu.getByRole('button', { name: 'Run only this workflow', exact: true }).click()
+    await expect.poll(() => state.actions.length).toBe(1)
+    expect(state.actions[0].payload.requestId).not.toBe('old-request')
+    expect(state.errors).toEqual([])
+  })
+}
+
+test('refreshing the context menu preserves a current parent execution restriction', async ({ page }) => {
+  const state = await actionFixture(page, { canRun: false, runUnavailable: 'Waiting for parent Parent A (running) to complete',
+    run: { status: 'SUCCESS' } })
+  const requests = state.monitorRequests
+  const menu = await workflowMenu(page)
+  await expect.poll(() => state.monitorRequests).toBeGreaterThan(requests)
+  for (const name of ['Run only this workflow', 'Run with downstream dependencies']) {
+    await expect(menu.getByRole('button', { name, exact: true })).toBeDisabled()
+    await expect(menu.getByRole('button', { name, exact: true })).toHaveAttribute('title', /Waiting for parent/)
+  }
+  expect(state.actions).toEqual([])
 })
 
 test('right-click recovers failed jobs with the current token without showing the recovery plan', async ({ page }) => {

@@ -75,7 +75,7 @@ function layoutNodes(workflows, rules, technologies) {
 
 function ruleLabel(row) {
   const statuses = ['success', 'warning', 'error'].map(field => `${field}: ${row[field] === null ? 'ignore' : row[field] ? 'accept' : 'reject'}`)
-  return `${row.allow ? 'Allow' : 'Skip'} · ${statuses.join(' · ')}${row.parentMustBeNewer ? ' · Newer parent' : ''}${row.sql ? ' · SQL' : ''}`
+  return `${row.allow ? 'Allow' : 'Skip'} · ${statuses.join(' · ')}${row.parentMustBeNewer ? ' · Newer parent' : ' · Parent freshness not required'}${row.sql ? ' · SQL' : ''}`
 }
 
 function readPositions(storageKey) {
@@ -88,7 +88,7 @@ function readPositions(storageKey) {
 }
 
 export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, workflowActions, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, feedback, onAdd, onEdit,
-  viewTabs, viewId, workflowIds, membershipVersion, onAddWorkflow, onRemoveWorkflow, onInspect, initialViewport, onViewportChange }, ref) {
+  viewTabs, viewId, workflowIds, membershipVersion, onAddWorkflow, onRemoveWorkflow, onInspect, onWorkflowMenuOpen, initialViewport, onViewportChange }, ref) {
   const [savedPositions] = useState(() => importLocal ? readPositions(storageKey) : new Map(Object.entries(initialLayout.positions)))
   const [savedNotes] = useState(() => importLocal ? readNotes(`${storageKey}:notes`) : initialLayout.notes.map(noteNode))
   const [query, setQuery] = useState(initialQuery)
@@ -257,7 +257,11 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     if (disabled || node?.type === 'reference') return
     setSearchOpen(false)
     const workflow = node ? workflows.find(row => row.workflowId === node.id) : null
-    if (workflow) { setNodes(current => current.map(item => ({ ...item, selected: item.id === node.id }))); onInspect?.(node.id) }
+    if (workflow) {
+      setNodes(current => current.map(item => ({ ...item, selected: item.id === node.id })))
+      onInspect?.(node.id)
+      onWorkflowMenuOpen?.()
+    }
     setViewMenu({ workflow, note: node?.type === 'note' ? nodes.find(item => item.id === node.id) : null,
       x: event.clientX, y: event.clientY, trigger: event.target.closest('.react-flow__node') || searchInput.current })
   }
@@ -336,24 +340,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
       ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
       domAttributes: { onKeyDown: event => { if (!disabled && !reference && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
-      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: reference ? 0.55 : 1, strokeDasharray: reference || !row.allow ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
+      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
   })
-  function placeChild(childId, parentId) {
-    setNodes(current => {
-      const parent = current.find(node => node.id === parentId)
-      const child = current.find(node => node.id === childId)
-      if (!parent || !child) return current
-      const { width, height } = child.style
-      const position = { x: parent.position.x + parent.style.width + horizontalGap, y: parent.position.y }
-      const occupied = current.filter(node => node.type === 'workflow' && node.id !== childId)
-      let collision
-      while ((collision = occupied.find(node => position.x < node.position.x + node.style.width && position.x + width > node.position.x &&
-        position.y < node.position.y + node.style.height && position.y + height > node.position.y))) {
-        position.y = collision.position.y + collision.style.height + verticalGap
-      }
-      return current.map(node => node.id === childId ? { ...node, position } : node)
-    })
-  }
   function connect(connection) {
     if (disabled || !members.has(connection.source) || !members.has(connection.target)) return
     const port = outcomePorts.find(port => `out-${port.port}` === connection.sourceHandle)
@@ -362,7 +350,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     if (issue) { setNotice(issue); return }
     const child = workflows.find(row => row.id === connection.target)
     setNotice('')
-    onAdd(child, connection.source, parentId => placeChild(child.id, parentId), port.rules)
+    onAdd(child, connection.source, port.rules)
   }
   function startConnection(_event, { nodeId, handleId }) {
     setNotice('')
