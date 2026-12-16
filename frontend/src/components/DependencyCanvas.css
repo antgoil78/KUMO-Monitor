@@ -21,9 +21,6 @@
 .dependency-plan-stripes { position: absolute; top: 7px; left: 12px; right: 12px; display: flex; gap: 3px; height: 4px; pointer-events: none; }
 .dependency-plan-stripes span { flex: 1; min-width: 0; }
 .dependency-plan-legend { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 10px 12px; border: 1px solid #c1d5cc; background: #f9fcfa; margin-bottom: 8px; color: #355f52; }
-.dependency-plan-legend-heading { display: grid; gap: 4px; }
-.dependency-plan-legend-heading strong { font-size: 12px; font-weight: 600; }
-.dependency-plan-legend-heading small { font-size: 11px; color: #60796e; }
 .dependency-plan-legend-items { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; max-height: 128px; overflow-y: auto; }
 .dependency-plan-key { display: flex; border: 1px solid #cfddd6; background: #fff; }
 .dependency-plan-key.is-highlighted { border-color: var(--plan-color); box-shadow: 0 0 0 1px var(--plan-color); }

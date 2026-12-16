@@ -421,7 +421,6 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     </div>
     {viewTabs}
     {activePlans.length > 0 && <section className="dependency-plan-legend" aria-label="Active plan colors">
-      <div className="dependency-plan-legend-heading"><strong>Active plans</strong><small>Matching colors belong to the same plan. Hover to trace; click a square for details.</small></div>
       <div className="dependency-plan-legend-items">
         {activePlans.map(plan => <div key={plan.cascadeId} className={`dependency-plan-key${highlightedPlan === plan.cascadeId ? ' is-highlighted' : ''}`} style={{ '--plan-color': plan.color }}>
           <button type="button" className="dependency-plan-select" aria-label={`Highlight plan ${plan.planNumber}`} aria-pressed={selectedPlan === plan.cascadeId}
