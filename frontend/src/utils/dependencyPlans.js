@@ -1,6 +1,6 @@
 // Stable across worksheets, refreshes and completed plans leaving the monitor.
-const colors = ['#0066ff', '#ff8a00', '#009b55', '#e600a9', '#f2c500', '#7025d7',
-  '#00aeca', '#e63232', '#8cbe00', '#87451b', '#14305f', '#ff78b1']
+const colors = ['#0066ff', '#ff8a00', '#009b55', '#e600a9', '#f2c500', '#9c6bff',
+  '#00aeca', '#e63232', '#8cbe00', '#c98e5b', '#8fd7ff', '#ff78b1']
 
 export function planAppearance(plan) {
   const index = Math.max(0, Number(plan.planNumber) - 1)

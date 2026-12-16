@@ -150,7 +150,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await expect(node(page, 'a').locator('.dependency-run-spinner')).toHaveCSS('animation-name', 'dependency-run-spin')
     await expect(node(page, 'b').getByRole('img', { name: 'Successful run', exact: true })).toHaveCSS('background-color', 'rgb(103, 185, 155)')
     await expect(node(page, 'child').getByRole('img', { name: 'Failed run', exact: true })).toHaveCSS('background-color', 'rgb(204, 83, 98)')
-    await expect(page.locator('.dependency-canvas')).toHaveCSS('background-color', 'rgb(237, 244, 240)')
+    await expect(page.locator('.dependency-canvas')).toHaveCSS('background-color', 'rgb(19, 21, 28)')
     await expect(page.locator('.react-flow__background-pattern.lines')).toHaveCount(1)
     await expect(node(page, 'child').locator('.dependency-workflow-name')).toHaveAttribute('title', 'daily_sales_load')
     await addNote(page, 'When all sources land, build the dimension', 'Blue')
@@ -947,7 +947,7 @@ test('the drawn line fixes the parent and new connections use DEP with Allow ena
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
   for (const [outcome, flags, color] of [
-    ['unconditional', { success: null, warning: null, error: null }, 'rgb(122, 145, 137)'],
+    ['unconditional', { success: null, warning: null, error: null }, 'rgb(154, 156, 165)'],
     ['failure', { success: false, warning: false, error: true }, 'rgb(205, 83, 98)']
   ]) {
     test(`${outcome} port prefills and saves its outcome rules to ${source}`, async ({ page }) => {
@@ -965,7 +965,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       const edge = page.locator('.react-flow__edge')
       await expect(edge).toHaveCount(1)
       const path = edge.locator('.react-flow__edge-path')
-      await expect(path).toHaveCSS('stroke', outcome === 'unconditional' ? 'rgb(0, 0, 0)' : color)
+      await expect(path).toHaveCSS('stroke', outcome === 'unconditional' ? 'rgb(154, 156, 165)' : color)
       await expect(path).toHaveCSS('stroke-width', '4px')
       await expect(path).toHaveAttribute('marker-mid', /url\(/)
       await expect(path).toHaveCSS('marker-end', 'none')
@@ -975,8 +975,8 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       })
       expect(geometry.middleX).toBeCloseTo((geometry.startX + geometry.endX) / 2)
       expect(geometry.middleY).toBeCloseTo((geometry.startY + geometry.endY) / 2)
-      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('border-left-color', 'rgb(120, 188, 166)')
-      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('border-left-color', 'rgb(73, 84, 106)')
+      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('background-color', 'rgb(32, 35, 45)')
       if (source === 'POSTGRES' && outcome === 'unconditional') await page.screenshot({ path: test.info().outputPath('dependency-midpoint-arrow.png'), fullPage: true })
       await page.getByRole('button', { name: 'Save changes', exact: true }).click()
       await expect(page.locator('.od-message')).toContainText('saved')
@@ -1611,7 +1611,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     }
     const edge = page.locator('.dependency-reference-edge').first()
     await expect(edge).not.toHaveAttribute('tabindex')
-    await expect(edge.locator('.react-flow__edge-path')).toHaveCSS('stroke', 'rgb(0, 0, 0)')
+    await expect(edge.locator('.react-flow__edge-path')).toHaveCSS('stroke', 'rgb(154, 156, 165)')
     await edge.dispatchEvent('click')
     await edge.dispatchEvent('keydown', { key: 'Enter' })
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -2225,7 +2225,7 @@ test('colored squares highlight shared workflows without adding connection lines
   const bLine = page.locator('.react-flow__edge[data-id="child-b"] .react-flow__edge-path')
   await expect(page.locator('.dependency-plan-line')).toHaveCount(0)
   await expect(page.locator('.react-flow__edge-path')).toHaveCount(3)
-  await expect(aLine).toHaveCSS('stroke', 'rgb(0, 0, 0)')
+  await expect(aLine).toHaveCSS('stroke', 'rgb(154, 156, 165)')
   await expect(aLine).toHaveCSS('stroke-dasharray', '6px, 4px')
   const parentAColor = await node(page, 'a').locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)
   const parentBColor = await node(page, 'b').locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)

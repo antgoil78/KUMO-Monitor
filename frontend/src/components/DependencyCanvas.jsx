@@ -48,7 +48,7 @@ function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerE
 const edgeTypes = { straight: DependencyEdge }
 const outcomePorts = [
   { port: 'success', label: 'Success', color: '#6abe9e', rules: dependencyConditions.find(condition => condition.value === 'OnSuccess').rules },
-  { port: 'unconditional', label: 'Unconditional', color: '#7a9189', lineColor: '#000000', rules: dependencyConditions.find(condition => condition.value === 'Unconditional').rules },
+  { port: 'unconditional', label: 'Unconditional', color: '#9a9ca5', lineColor: '#9a9ca5', rules: dependencyConditions.find(condition => condition.value === 'Unconditional').rules },
   { port: 'failure', label: 'Error', color: '#cd5362', rules: dependencyConditions.find(condition => condition.value === 'OnError').rules }
 ]
 
@@ -336,7 +336,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onRemove: () => removeNote(node.id) } }
     const workflow = workflows.find(row => row.workflowId === node.id)
     const definition = definitions?.find(row => String(row.WORKFLOW_ID) === node.id)
-    const input = { port: 'input', color: '#88a99c' }
+    const input = { port: 'input', color: '#6b7b90' }
     const reference = referenceIds.has(node.id)
     const plans = plansByWorkflow.get(node.id) || []
     const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
@@ -479,14 +479,14 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}
         isValidConnection={connection => !disabled && members.has(connection.source) && members.has(connection.target) && outcomePorts.some(port => `out-${port.port}` === connection.sourceHandle) && !workflowParentIssue(rows, connection.target, connection.source)}
-        connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#000000', strokeWidth: 4 }}
+        connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#9a9ca5', strokeWidth: 4 }}
         onEdgeClick={(_event, edge) => { if (!disabled && !edge.data.reference) onEdit(rules.find(row => row.id === edge.id)) }}
         onEdgeContextMenu={(event, edge) => { if (edge.data.reference) { event.preventDefault(); event.stopPropagation() } }}
         nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false} panOnDrag={[0, 1, 2]}
         zIndexMode="manual" fitView={!initialViewport} fitViewOptions={{ padding: 0.15 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}>
         <ConnectionCancellation canvas={canvas} disabled={disabled} onCancel={setConnectionSource} />
-        <Background variant={BackgroundVariant.Lines} color="#d7e5df" gap={20} lineWidth={0.65} />
-        <MiniMap pannable zoomable nodeColor={node => node.type === 'note' ? node.data.color : node.type === 'reference' ? '#b1b8b5' : '#82b9a8'} maskColor="rgba(225,237,230,.65)" />
+        <Background variant={BackgroundVariant.Lines} color="#252a35" gap={20} lineWidth={0.65} />
+        <MiniMap pannable zoomable bgColor="#191c24" nodeColor={node => node.type === 'note' ? node.data.color : node.type === 'reference' ? '#414b5b' : '#65748a'} maskColor="rgba(0,0,0,.4)" />
         <Controls showInteractive={false} />
       </ReactFlow>
       {!matches.size && <div className="dependency-canvas-empty">No workflows to display.</div>}
