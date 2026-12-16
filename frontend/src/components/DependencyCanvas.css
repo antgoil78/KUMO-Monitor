@@ -30,7 +30,7 @@
 .dependency-plan-legend .dependency-plan-reset { padding: 7px 10px; border: 1px solid var(--dependency-border); background: var(--dependency-raised); color: var(--dependency-text); font-size: 12px; cursor: pointer; }
 .dependency-plan-legend button:hover { background: var(--dependency-selected); }
 .dependency-plan-legend button:focus-visible { outline: 2px solid var(--plan-color, var(--dependency-text)); outline-offset: 2px; }
-.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 96px; height: 96px; border: 2px solid #49546a; border-radius: 14.4px; background: var(--dependency-raised); color: var(--dependency-text); box-shadow: 0 2px 5px #0003; }
+.dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 96px; height: 96px; border: 2px solid #64718a; border-radius: 14.4px; background: #2b3240; color: #e3e7ef; box-shadow: 0 2px 5px #0003; }
 .dependency-canvas .dependency-workflow-tile.is-mixed { width: 172.8px; }
 .dependency-workflow:hover .dependency-workflow-tile { border-color: var(--dependency-accent); }
 .dependency-workflow.is-disabled .dependency-workflow-tile { border-color: #3b414e; background: var(--dependency-surface); }
