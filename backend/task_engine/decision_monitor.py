@@ -15,7 +15,7 @@ def summary(row):
     snapshot = row['snapshot']
     entry = next((node for node in snapshot['nodes']
                   if snapshot.get('workflowIds', {}).get(node['key']) == snapshot.get('requestedWorkflowId')), None)
-    return dict(id=str(row['id']), status=row['state'], graphId=str(row['graph_id']),
+    return dict(id=str(row['id']), planNumber=row['plan_number'], status=row['state'], graphId=str(row['graph_id']),
                 configurationRevision=row['graph_revision'], requestedAt=row['created_at'],
                 endedAt=row['ended_at'], requestedBy=row['requested_by'], requestId=row['request_id'],
                 name=entry['name'] if entry else snapshot.get('name', 'Execution plan'),
@@ -40,7 +40,10 @@ class DecisionMonitor:
             clauses.append('c.state=ANY(%s)'); params.append(sorted(ACTIVE))
         elif state:
             clauses.append('c.state=%s'); params.append(state)
-        if search:
+        number=search.lower().removeprefix('plan ').lstrip('#')
+        if number.isdecimal():
+            clauses.append('c.plan_number::text=%s');params.append(number)
+        elif search:
             clauses.append("""(c.id::text ILIKE %s OR c.requested_by ILIKE %s OR EXISTS
                 (SELECT 1 FROM jsonb_array_elements(c.snapshot->'nodes') n
                  WHERE n->>'name' ILIKE %s OR n->>'group' ILIKE %s))""")
@@ -81,6 +84,7 @@ class DecisionMonitor:
             rules = definition['parents'] + snapshot.get('externalParents', {}).get(record['node_key'], [])
             nodes.append(dict(key=record['node_key'], workflowId=record['workflow_id'], name=definition['name'],
                 group=definition.get('group', ''), status=run['status'], start=run['start'], end=run['end'],
+                combinedExecution=run['combinedExecution'],
                 waitingFor=run['waitingFor'], message=run['message'], mode=definition['plan']['mode'],
                 jobs=[dict(key=j['jobId'], name=j['name'], type=j['type'], layer=j['layer'],
                            status=j['status'], start=j['start'], end=j['end'],action='RETAIN' if j.get('retainedFrom') else 'EXECUTE',retainedFrom=j.get('retainedFrom')) for j in run['jobs']],

@@ -33,6 +33,16 @@
 .dm-pagination .button { font-size: 11px; padding: 6px 10px; }
 .dm-empty { padding: 22px 12px; color: #a7b5c9; font-size: 13px; line-height: 1.6; }
 .execution-plan-dialog .run-plan-tree { max-height: 520px; }
+.dm-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
+.dm-history-filters label { display: grid; gap: 5px; font-size: 12px; }
+.dm-history-filters input, .dm-history-filters select { max-width: 100%; padding: 7px; border: 1px solid #536478; border-radius: 4px; background: transparent; color: inherit; font: inherit; }
+.dm-history-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dm-plan-history > .dm-overflow { max-height: 320px; overflow-y: auto; }
+.dm-history-table :is(td, th) { padding: 9px; text-align: left; vertical-align: top; border-bottom: 1px solid #536478; }
+.dm-history-table small { display: block; margin-top: 4px; font-weight: 400; }
+.dm-history-open { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dm-history-table .is-selected { background: #537f7330; }
+.dm-plan-history { margin-bottom: 20px; }
 @media (max-width: 650px) {
   .dm-dialog-header, .dm-plan-header { flex-wrap: wrap; }
   .dm-dialog-actions { flex-wrap: wrap; }

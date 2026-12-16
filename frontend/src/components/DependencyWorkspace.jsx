@@ -53,6 +53,7 @@ export default forwardRef(function DependencyWorkspace({ initialLayout, onLayout
   const [membershipVersion, setMembershipVersion] = useState(0)
   const [dialog, setDialog] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
+  const [selectedPlan, setSelectedPlan] = useState(null)
   const canvas = useRef(null)
   const viewports = useRef(new Map())
   const active = draft.views.find(view => view.id === activeId)
@@ -91,8 +92,9 @@ export default forwardRef(function DependencyWorkspace({ initialLayout, onLayout
       if (!document.querySelector('[role="dialog"]')) document.getElementById(`dependency-tab-${id}`)?.focus({ preventScroll: true })
     })
   }
-  function inspect(id) {
+  function inspect(id, planId = null) {
     setSelectedId(id)
+    setSelectedPlan(planId ? { id: planId, request: (selectedPlan?.request || 0) + 1 } : null)
     requestAnimationFrame(() => canvas.current?.revealWorkflow(id))
   }
   function saveName(name) {
@@ -142,7 +144,7 @@ export default forwardRef(function DependencyWorkspace({ initialLayout, onLayout
       viewTabs={viewTabs} viewId={activeId} workflowIds={active?.workflowIds} membershipVersion={membershipVersion} onAddWorkflow={active ? () => setDialog({ type: 'members' }) : undefined}
       onRemoveWorkflow={active ? removeWorkflow : undefined} onInspect={inspect}
       initialViewport={viewports.current.get(activeId)} onViewportChange={(_event, viewport) => viewports.current.set(activeId, viewport)} />
-    {selectedId && <DependencyInspector key={`${activeId}:${selectedId}`} workflowId={selectedId} rows={rows} definitions={definitions} jobs={jobs} live={liveRows?.get(selectedId)} source={source} onTabChange={() => requestAnimationFrame(() => canvas.current?.revealWorkflow(selectedId))} onClose={() => { setSelectedId(null); canvas.current?.focusWorkflow(selectedId) }} />}
+    {selectedId && <DependencyInspector key={`${activeId}:${selectedId}:${selectedPlan?.request || 0}`} initialPlanId={selectedPlan?.id} workflowId={selectedId} rows={rows} definitions={definitions} jobs={jobs} live={liveRows?.get(selectedId)} source={source} onTabChange={() => requestAnimationFrame(() => canvas.current?.revealWorkflow(selectedId))} onClose={() => { setSelectedId(null); setSelectedPlan(null); canvas.current?.focusWorkflow(selectedId) }} />}
     {dialog && ['new', 'rename'].includes(dialog.type) && <WorksheetNameDialog current={dialog.type === 'rename' ? active : null} views={draft.views} onClose={() => setDialog(null)} onSave={saveName} />}
     {dialog?.type === 'members' && active && <AddWorkflowsDialog view={active} workflows={workflows} onClose={() => setDialog(null)} onAdd={addWorkflows} />}
     {dialog?.type === 'delete' && <Dialog title="Delete worksheet" onClose={() => setDialog(null)}>

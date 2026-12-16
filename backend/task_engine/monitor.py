@@ -101,7 +101,7 @@ class Monitor:
         if filters.get('search'):
             clauses.append("(snapshot_node.value->>'name' ILIKE %s OR c.requested_by ILIKE %s OR n.id::text ILIKE %s OR EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot_node.value->'plan'->'jobs') j WHERE j->>'name' ILIKE %s))")
             params.extend(['%'+filters['search']+'%']*4)
-        sql=f'''SELECT n.*,c.snapshot,c.graph_revision,c.request_id,c.requested_by,c.created_at AS requested_at,
+        sql=f'''SELECT n.*,c.plan_number,c.snapshot,c.graph_revision,c.request_id,c.requested_by,c.created_at AS requested_at,
             c.ended_at AS cascade_ended_at,c.state AS cascade_state,c.cancel_requested,r.state AS actual_state,r.started_at,r.ended_at,
             work.state AS dispatch_state,work.attempts AS dispatch_attempts,work.error AS dispatch_error,
             g.source,CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements(n.blockers) b
@@ -124,6 +124,16 @@ class Monitor:
         else:sql+=' ORDER BY c.created_at DESC,n.id DESC LIMIT '+str(int(filters.get('limit',100))+1)
         rows=conn.execute(sql,params).fetchall()
         ids=[r['run_id'] for r in rows if r['run_id']]
+        execution_groups=list({r['execution_group_id'] for r in rows if not r['run_id']})
+        sharing=conn.execute('''SELECT n.execution_group_id,n.run_id,c.id,c.plan_number
+            FROM kumo_task_engine.cascade_nodes n JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
+            WHERE n.run_id=ANY(%s) OR (n.execution_group_id=ANY(%s) AND n.run_id IS NULL
+                AND n.state='WAITING' AND c.state IN ('QUEUED','RUNNING','UNKNOWN') AND NOT c.cancel_requested)
+            ORDER BY c.plan_number''',(ids,execution_groups)).fetchall() if rows else []
+        shared_plans={}
+        for peer in sharing:
+            key=('run',peer['run_id']) if peer['run_id'] else ('planned',peer['execution_group_id'])
+            shared_plans.setdefault(key,{})[str(peer['id'])]=dict(id=str(peer['id']),planNumber=peer['plan_number'])
         attempts=conn.execute('SELECT * FROM kumo_task_engine.attempts WHERE run_id=ANY(%s) ORDER BY position',(ids,)).fetchall() if ids else []
         group_ids={r['cascade_id'] for r in rows}
         group_ids.update(uuid.UUID(b['cascadeId']) for r in rows for b in r['blockers'] if b.get('cascadeId'))
@@ -135,6 +145,10 @@ class Monitor:
         by_run={str(n['run_id']):n for n in siblings if n['run_id']}
         by_group={(str(n['cascade_id']),n['node_key']):n for n in siblings}
         for row in rows:
+            key=('run',row['run_id']) if row['run_id'] else ('planned',row['execution_group_id'])
+            peers=list(shared_plans.get(key,{}).values())
+            eligible=bool(row['run_id']) or (row['state']=='WAITING' and row['cascade_state'] in ACTIVE and not row['cancel_requested'])
+            row['combined_execution']=dict(planCount=len(peers),plans=peers) if eligible and len(peers)>1 else None
             row['attempts']=[a for a in attempts if a['run_id']==row['run_id']]
             row['siblings']={s['node_key']:str(s['id']) for s in siblings if s['cascade_id']==row['cascade_id']}
             row['blocker_nodes'],row['blocker_runs'],row['blocker_groups']=by_id,by_run,by_group
@@ -162,8 +176,8 @@ class Monitor:
                     if relation=='RELATED':relation=relationship(row['current_definition'],row['node_key'],key)
                     blocker.update(relationship=relation,nodeKey=key)
                 binding=(row['snapshot'].get('externalBindings',{}).get(key) or row['siblings'].get(key)) if not blocker['overlap'] else None
-                target=(row['blocker_runs'].get(blocker.get('runId')) or
-                    row['blocker_groups'].get((blocker.get('cascadeId'),key)) or row['blocker_nodes'].get(binding))
+                target=(row['blocker_groups'].get((blocker.get('cascadeId'),key)) or row['blocker_nodes'].get(binding)
+                    or row['blocker_runs'].get(blocker.get('runId')))
                 if target:blocker['cascadeId']=str(target['cascade_id'])
                 # Show current native progress, retaining the last admission decision.
                 # Terminal decisions and freshness failures remain historical facts.
@@ -200,7 +214,9 @@ class Monitor:
                 recovery_message=detail+'; automatic recovery scheduled'
             else:recovery_message='Task recovery paused: '+'; '.join(dict.fromkeys(a['error'] or 'Native outcome needs review' for a in unknown))
             message='; '.join(filter(None,[message,recovery_message]))
-        root=dict(runId=root_id,executionId=root_id,workflowId=row['workflow_id'],workflowName=definition['name'],workflowGroup=definition.get('group',''),
+        root=dict(runId=root_id,executionId=root_id,planNumber=row['plan_number'],actualRunId=str(row['run_id']) if row['run_id'] else None,
+            combinedExecution=row.get('combined_execution'),
+            workflowId=row['workflow_id'],workflowName=definition['name'],workflowGroup=definition.get('group',''),
             status=status,start=row['started_at'],end=row['ended_at'] or (row['cascade_ended_at'] if status in TERMINAL|{'BLOCKED'} else None),requestedAt=row['requested_at'],
             requestedBy=row['requested_by'],requestId=row['request_id'],mode=row['snapshot'].get('executionKind','WORKFLOW'),triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,
             jobExecutionMode=definition['plan']['mode'],cascadeId=str(row['cascade_id']),graphRevision=row['graph_revision'],

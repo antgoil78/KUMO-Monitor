@@ -23,6 +23,38 @@ class DecisionMonitorTests(unittest.TestCase):
     def service(self):
         return DecisionMonitor(self.store)
 
+    def test_plan_numbers_are_stable_across_workflows_completion_and_history_search(self):
+        previous=self.finish()
+        number=self.service().plan(previous)['plan']['planNumber']
+        current=self.start()
+        current_number=self.service().plan(current)['plan']['planNumber']
+        self.assertGreater(current_number,number)
+        from task_engine.monitor import Monitor
+        active=Monitor(self.store).payload()
+        requests=[request for workflow in active['rows'] for request in workflow['requests'] if request['cascadeId']==current]
+        self.assertEqual(len(requests),4)
+        self.assertEqual({request['planNumber'] for request in requests},{current_number})
+        self.config.workflow(self.ids['WF1'],dict(revision=1,description='After acceptance'),'EDITOR')
+        self.store.initialize()
+        self.assertEqual(self.service().plan(previous)['plan']['planNumber'],number)
+        for search in [str(number),'Plan '+str(number),'#'+str(number)]:
+            self.assertEqual([p['id'] for p in self.service().plans(dict(search=search))['plans']],[previous])
+        history=Monitor(self.store).history(dict(workflowId=self.ids['WF1']))['runs']
+        self.assertEqual({r['cascadeId']:r['planNumber'] for r in history},{previous:number,current:current_number})
+
+    def test_number_migration_backfills_saved_plans_in_order_without_changing_decisions(self):
+        previous=self.finish();current=self.start()
+        before=self.service().decisions(previous,{})['decisions']
+        with self.store.connect() as conn:
+            conn.execute('ALTER TABLE kumo_task_engine.cascades DROP COLUMN plan_number')
+            conn.execute('DELETE FROM kumo_task_engine.schema_version WHERE version=13')
+        self.store.initialize();self.store.initialize()
+        self.assertEqual(self.service().plan(previous)['plan']['planNumber'],1)
+        self.assertEqual(self.service().plan(current)['plan']['planNumber'],2)
+        self.assertEqual(self.service().decisions(previous,{})['decisions'],before)
+        other=self.start('Independent')
+        self.assertEqual(self.service().plan(other)['plan']['planNumber'],3)
+
     def test_saved_plan_survives_master_edits_and_never_exposes_commands(self):
         group = self.start()
         self.config.workflow(self.ids['WF1'], dict(revision=1, workflowName='Renamed later'), 'EDITOR')
@@ -64,7 +96,7 @@ class DecisionMonitorTests(unittest.TestCase):
         second = self.service().plans(dict(limit=1, before=first['nextCursor']))
         self.assertEqual(second['plans'][0]['id'], previous)
         self.assertIsNone(second['nextCursor'])
-        self.assertEqual([p['id'] for p in self.service().plans(dict(search=current[:8]))['plans']], [current])
+        self.assertEqual([p['id'] for p in self.service().plans(dict(search=current[:9]))['plans']], [current])
         self.assertEqual(len(self.service().plans(dict(search='WF4'))['plans']), 2)
         plan = self.service().plan(current)['plan']
         join = next(n for n in plan['nodes'] if n['name'] == 'WF4')

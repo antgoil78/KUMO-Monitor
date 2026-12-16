@@ -5,6 +5,7 @@ import DependencyExecutionLog from './DependencyExecutionLog.jsx'
 import StatusBadge from './StatusBadge.jsx'
 import { planRequests, requestStatus } from '../utils/monitorActivity.js'
 import { dependencyWorkflowStatus } from '../utils/dependencyWorkflow.js'
+import { combinedExecutionTitle } from '../utils/dependencyPlans.js'
 
 const shown = value => value === undefined || value === null || value === '' ? '—' : String(value)
 function Properties({ values }) {
@@ -17,12 +18,12 @@ function RunStatus({ live, job }) {
   return <span className={`dependency-detail-status is-${status.tone}`}><i aria-hidden="true" />{status.label}</span>
 }
 
-export default function DependencyInspector({ workflowId, rows, definitions, jobs, live, source, onTabChange, onClose }) {
-  const [tab, setTab] = useState('tasks')
+export default function DependencyInspector({ workflowId, rows, definitions, jobs, live, source, onTabChange, onClose, initialPlanId = null }) {
+  const [tab, setTab] = useState(initialPlanId ? 'plans' : 'tasks')
   const [selection, setSelection] = useState(null)
   const [detailMode, setDetailMode] = useState('info')
   const selectedJobId = selection?.jobId
-  const [planId, setPlanId] = useState(null)
+  const [planId, setPlanId] = useState(initialPlanId)
   const id = useId()
   const tabs = [{ key: 'tasks', label: 'Tasks' }, { key: 'properties', label: 'Properties' }, { key: 'plans', label: 'Execution plans' }, { key: 'log', label: 'Execution log' }]
   function selectTab(key) {
@@ -74,7 +75,7 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
         ['Description', definition?.DESCRIPTION], ['Workflow ID', workflowId]
       ]} /> : <div className={`dependency-task-content ${selected ? 'has-selection' : ''}`}>
         <div className="dependency-task-list">
-          {assigned.length ? <table><thead><tr><th>Job</th><th>Type</th><th>Enabled</th><th>Run status</th><th>Execution plan ID</th></tr></thead>
+          {assigned.length ? <table><thead><tr><th>Job</th><th>Type</th><th>Enabled</th><th>Run status</th><th>Execution plan</th></tr></thead>
             <tbody>{tasks.map(task => {
               const { row, definition: job, live: jobLive, request } = task
               return <tr key={task.key} data-plan-id={request?.cascadeId || undefined} className={selection?.key === task.key ? 'is-selected' : ''} onClick={() => selectTask(task)}>
@@ -83,7 +84,7 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
                 <td className="dependency-task-status" onClick={event => { event.stopPropagation(); selectTask(task, 'log') }}><button type="button" aria-label={`View execution log for ${job?.JOB_NAME || row.name}`} aria-pressed={selection?.key === task.key && detailMode === 'log'}>
                   {request ? <StatusBadge status={requestStatus(request)} /> : <RunStatus live={live} job={jobLive || {}} />}
                 </button></td>
-                <td>{request?.cascadeId ? <code className="dependency-task-plan-id">{request.cascadeId}</code> : '—'}</td>
+                <td>{request?.cascadeId ? <><code className="dependency-task-plan-id">{request.planNumber != null ? `Plan ${request.planNumber}` : request.cascadeId}</code>{request.combinedExecution && <small title={combinedExecutionTitle(request.combinedExecution)}> (combined execution)</small>}</> : '—'}</td>
               </tr>
             })}</tbody></table> : <p className="dependency-detail-empty">No jobs assigned to this workflow.</p>}
         </div>

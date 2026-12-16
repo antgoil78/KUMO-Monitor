@@ -53,21 +53,21 @@ export function workflowTechnologies(rows, jobs) {
 }
 
 export function dependencyNodeSize(technologies = []) {
-  return { width: 164 + Math.max(0, technologies.length - 1) * 60, height: 138 }
+  return { width: 196.8 + Math.max(0, technologies.length - 1) * 72, height: 165.6 }
 }
 
 export function dependencyTileWidth(technologies = []) {
-  return 80 + Math.max(0, technologies.length - 1) * 64
+  return 96 + Math.max(0, technologies.length - 1) * 76.8
 }
 
 export function dependencyNodeHandles(technologies = []) {
   const tileWidth = dependencyTileWidth(technologies)
   const left = (dependencyNodeSize(technologies).width - tileWidth) / 2
-  // Match the tile's 80px height, 2px border and 25/50/75% output ports.
+  // Match the tile's 96px height, 2px border and 25/50/75% output ports.
   // Explicit geometry keeps handles available before DOM measurement on reload.
-  return [{ id: 'in-input', type: 'target', position: 'left', x: left + 2 - 6, y: 40 - 6, width: 12, height: 12 },
+  return [{ id: 'in-input', type: 'target', position: 'left', x: left + 2 - 6, y: 48 - 6, width: 12, height: 12 },
     ...['success', 'unconditional', 'failure'].map((port, index) => ({ id: `out-${port}`, type: 'source', position: 'right',
-      x: left + tileWidth - 2 - 5, y: 2 + 76 * (index + 1) / 4 - 5, width: 10, height: 10 }))]
+      x: left + tileWidth - 2 - 5, y: 2 + 92 * (index + 1) / 4 - 5, width: 10, height: 10 }))]
 }
 
 export function dependencyWorkflowStatus(workflow) {

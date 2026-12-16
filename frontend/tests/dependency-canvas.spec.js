@@ -150,7 +150,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await expect(node(page, 'a').locator('.dependency-run-spinner')).toHaveCSS('animation-name', 'dependency-run-spin')
     await expect(node(page, 'b').getByRole('img', { name: 'Successful run', exact: true })).toHaveCSS('background-color', 'rgb(103, 185, 155)')
     await expect(node(page, 'child').getByRole('img', { name: 'Failed run', exact: true })).toHaveCSS('background-color', 'rgb(204, 83, 98)')
-    await expect(page.locator('.dependency-canvas')).toHaveCSS('background-color', 'rgb(237, 244, 240)')
+    await expect(page.locator('.dependency-canvas')).toHaveCSS('background-color', 'rgb(19, 21, 28)')
     await expect(page.locator('.react-flow__background-pattern.lines')).toHaveCount(1)
     await expect(node(page, 'child').locator('.dependency-workflow-name')).toHaveAttribute('title', 'daily_sales_load')
     await addNote(page, 'When all sources land, build the dimension', 'Blue')
@@ -718,6 +718,44 @@ test('focused visibility follows draft connection changes without moving or zoom
   expect(state.errors).toEqual([])
 })
 
+for (const source of ['POSTGRES', 'SNOWFLAKE']) {
+  test(`background right-click tolerates small pointer movement in ${source}`, async ({ page }) => {
+    const state = await setup(page, source)
+    const pane = await page.locator('.dependency-canvas .react-flow__pane').boundingBox()
+    await page.mouse.move(pane.x + 30, pane.y + 30)
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(pane.x + 32, pane.y + 31, { steps: 2 })
+    await page.mouse.up({ button: 'right' })
+    const menu = page.getByRole('group', { name: 'Actions for canvas', exact: true })
+    await expect(menu).toBeVisible()
+    await menu.getByRole('button', { name: 'Add Note', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Add Note', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    expect(state.errors).toEqual([])
+  })
+}
+
+test('right-dragging the background pans without opening a popup and the next right-click works', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  const pane = await page.locator('.dependency-canvas .react-flow__pane').boundingBox()
+  const before = await canvasState(page)
+  const menu = page.getByRole('group', { name: 'Actions for canvas', exact: true })
+  for (const returnToStart of [false, true]) {
+    await page.mouse.move(pane.x + 30, pane.y + 30)
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(pane.x + 100, pane.y + 60, { steps: 6 })
+    if (returnToStart) await page.mouse.move(pane.x + 30, pane.y + 30, { steps: 6 })
+    await page.mouse.up({ button: 'right' })
+    await expect(menu).toHaveCount(0)
+  }
+  const after = await canvasState(page)
+  expect(after.viewport).not.toEqual(before.viewport)
+  expect(after.positions).toEqual(before.positions)
+  await canvasMenu(page)
+  await expect(menu).toBeVisible()
+  expect(state.errors).toEqual([])
+})
+
 test('Actions popup stays inside the viewport and dismisses without changing the graph', async ({ page }) => {
   const state = await setup(page)
   const before = await canvasState(page)
@@ -947,7 +985,7 @@ test('the drawn line fixes the parent and new connections use DEP with Allow ena
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
   for (const [outcome, flags, color] of [
-    ['unconditional', { success: null, warning: null, error: null }, 'rgb(122, 145, 137)'],
+    ['unconditional', { success: null, warning: null, error: null }, 'rgb(154, 156, 165)'],
     ['failure', { success: false, warning: false, error: true }, 'rgb(205, 83, 98)']
   ]) {
     test(`${outcome} port prefills and saves its outcome rules to ${source}`, async ({ page }) => {
@@ -965,7 +1003,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       const edge = page.locator('.react-flow__edge')
       await expect(edge).toHaveCount(1)
       const path = edge.locator('.react-flow__edge-path')
-      await expect(path).toHaveCSS('stroke', outcome === 'unconditional' ? 'rgb(0, 0, 0)' : color)
+      await expect(path).toHaveCSS('stroke', outcome === 'unconditional' ? 'rgb(154, 156, 165)' : color)
       await expect(path).toHaveCSS('stroke-width', '4px')
       await expect(path).toHaveAttribute('marker-mid', /url\(/)
       await expect(path).toHaveCSS('marker-end', 'none')
@@ -975,8 +1013,8 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       })
       expect(geometry.middleX).toBeCloseTo((geometry.startX + geometry.endX) / 2)
       expect(geometry.middleY).toBeCloseTo((geometry.startY + geometry.endY) / 2)
-      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('border-left-color', 'rgb(120, 188, 166)')
-      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('border-left-color', 'rgb(100, 113, 138)')
+      await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('background-color', 'rgb(43, 50, 64)')
       if (source === 'POSTGRES' && outcome === 'unconditional') await page.screenshot({ path: test.info().outputPath('dependency-midpoint-arrow.png'), fullPage: true })
       await page.getByRole('button', { name: 'Save changes', exact: true }).click()
       await expect(page.locator('.od-message')).toContainText('saved')
@@ -1370,7 +1408,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     const note = page.locator('.react-flow__node-note')
     await expect(note.locator('.dependency-note-text')).toHaveText('Daily workflows\nDaily loads')
     await expect(note.locator('.dependency-note')).toHaveCSS('border-radius', '16px')
-    await expect(node(page, 'child').locator('.dependency-workflow-tile')).toHaveCSS('border-radius', '12px')
+    await expect(node(page, 'child').locator('.dependency-workflow-tile')).toHaveCSS('border-radius', '14.4px')
     const before = await canvasState(page)
     await note.getByRole('button', { name: 'Edit Note', exact: true }).click()
     const edit = page.getByRole('dialog', { name: 'Edit Note', exact: true })
@@ -1611,7 +1649,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     }
     const edge = page.locator('.dependency-reference-edge').first()
     await expect(edge).not.toHaveAttribute('tabindex')
-    await expect(edge.locator('.react-flow__edge-path')).toHaveCSS('stroke', 'rgb(0, 0, 0)')
+    await expect(edge.locator('.react-flow__edge-path')).toHaveCSS('stroke', 'rgb(154, 156, 165)')
     await edge.dispatchEvent('click')
     await edge.dispatchEvent('keydown', { key: 'Enter' })
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -1737,9 +1775,9 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
 const executionPlanId = '11111111-1111-4111-8111-111111111111'
 const completedPlanId = '22222222-2222-4222-8222-222222222222'
 const otherPlanId = '33333333-3333-4333-8333-333333333333'
-async function executionPlansFixture(page, source = 'POSTGRES') {
+async function executionPlansFixture(page, source = 'POSTGRES', rows = initialRows) {
   await page.clock.install({ time: new Date('2026-12-14T10:00:00Z') })
-  const state = await setup(page, source)
+  const state = await setup(page, source, rows)
   const planNode = (key, name, status, parents = []) => ({ key, workflowId: key, name, status, parents, issues: [], mode: 'SEQUENTIAL',
     jobs: [{ key: key + '-sql', name: name + ' saved SQL', type: 'SQL', layer: 'RAW', status }] })
   const rule = { key: 'a', name: 'Parent A snapshot', inPlan: true, allow: true, success: true, warning: false, error: false, parentMustBeNewer: true }
@@ -1757,8 +1795,12 @@ async function executionPlansFixture(page, source = 'POSTGRES') {
     if (path.endsWith('/plans')) {
       if (state.rejectPlans) return route.fulfill({ status: 503, json: { error: 'Plans unavailable' } })
       const workflowId = url.searchParams.get('workflowId'), status = url.searchParams.get('status')
-      let plans = state.plans.filter(plan => plan.members.includes(workflowId) && (!status || (status === 'ACTIVE' ? plan.active : plan.status === status)))
-      return route.fulfill({ json: { ok: true, source, plans: plans.slice(0, Number(url.searchParams.get('limit') || 20)), nextCursor: null } })
+      const search = url.searchParams.get('search')?.toLowerCase()
+      let plans = state.plans.filter(plan => (!workflowId || plan.members.includes(workflowId)) && (!status || (status === 'ACTIVE' ? plan.active : plan.status === status))
+        && (!search || String(plan.planNumber) === search || plan.name.toLowerCase().includes(search)))
+      const before = url.searchParams.get('before'), limit = Number(url.searchParams.get('limit') || 20)
+      if (before) plans = plans.slice(plans.findIndex(plan => plan.id === before) + 1)
+      return route.fulfill({ json: { ok: true, source, plans: plans.slice(0, limit), nextCursor: plans.length > limit ? plans[limit - 1].id : null } })
     }
     const id = path.split('/')[5]
     if (state.planGates[id]) await state.planGates[id]
@@ -1927,7 +1969,7 @@ async function activeTaskPlansFixture(page) {
 
 test('Tasks shows one job row per active execution plan with independent statuses and removes finished plans', async ({ page }) => {
   const { state, requests, inspector } = await activeTaskPlansFixture(page)
-  await expect(inspector.getByRole('columnheader', { name: 'Execution plan ID', exact: true })).toBeVisible()
+  await expect(inspector.getByRole('columnheader', { name: 'Execution plan', exact: true })).toBeVisible()
   const first = inspector.locator(`.dependency-task-list tr[data-plan-id="${executionPlanId}"]`)
   const second = inspector.locator(`.dependency-task-list tr[data-plan-id="${completedPlanId}"]`)
   await expect(first).toContainText('Assigned job')
@@ -2108,5 +2150,202 @@ test('dependency execution log handles missing history and retries unavailable l
   await inspector.getByRole('button', { name: 'Refresh log', exact: true }).click()
   await expect(inspector.getByRole('alert')).toContainText('Event log is unavailable: Snowflake connection is unavailable')
   await expect(inspector).toContainText('No rows found for this run.')
+  expect(state.errors).toEqual([])
+})
+
+async function coloredPlansFixture(page, rows = initialRows) {
+  const state = await executionPlansFixture(page, 'POSTGRES', rows)
+  state.plans[0].planNumber = 2
+  state.plans[1].planNumber = 1
+  state.plans[2].planNumber = 3
+  state.plans[1].active = true
+  state.plans[1].status = 'QUEUED'
+  const request = plan => ({ cascadeId: plan.id, planNumber: plan.planNumber, planStatus: plan.status,
+    status: 'WAITING', runId: 'run-' + plan.id, jobs: [] })
+  state.monitorRows = [
+    { WORKFLOW_ID: 'a', requests: [request(state.plans[0])] },
+    { WORKFLOW_ID: 'child', requests: [request(state.plans[0]), request(state.plans[1])] }
+  ]
+  await page.clock.runFor(2100)
+  await expect(node(page, 'child').getByRole('button', { name: 'Open plan 1 for Child', exact: true })).toBeVisible()
+  return state
+}
+
+test('colored workflow markers open exact plans with stable colors across workflows and refreshes', async ({ page }) => {
+  const state = await coloredPlansFixture(page)
+  const child = node(page, 'child'), parent = node(page, 'a')
+  await expect(child.locator('.dependency-plan-marker')).toHaveCount(2)
+  await expect(child.locator('.dependency-plan-marker')).toHaveText(['', ''])
+  await expect(child.locator('.dependency-plan-swatch').first()).toHaveCSS('width', '22px')
+  await expect(child.locator('.dependency-plan-swatch').first()).toHaveCSS('height', '22px')
+  await expect(parent.locator('.dependency-plan-marker')).toHaveCount(1)
+  const marker = child.getByRole('button', { name: 'Open plan 2 for Child', exact: true })
+  const color = await marker.locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)
+  await expect(parent.locator('.dependency-plan-swatch')).toHaveCSS('background-color', color)
+  const before = await position(child)
+  await child.getByRole('button', { name: 'Open plan 1 for Child', exact: true }).click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 1')
+  await expect(inspector.locator('.run-plan')).toContainText('Original Child name')
+  expect(await position(child)).toEqual(before)
+  await child.getByRole('button', { name: 'Open plan 2 for Child', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 2')
+  await expect(inspector.locator('.run-plan')).toContainText('Parent A snapshot')
+  await page.clock.runFor(6500)
+  await expect(child.locator('.dependency-plan-marker')).toHaveCount(2)
+  await expect(marker.locator('.dependency-plan-swatch')).toHaveCSS('background-color', color)
+  await inspector.getByRole('tab', { name: 'Tasks', exact: true }).click()
+  await child.getByRole('button', { name: 'Open plan 2 for Child', exact: true }).click()
+  await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
+  expect(state.planWrites).toEqual([])
+  expect(state.layoutSubmissions).toEqual([])
+  expect(state.errors).toEqual([])
+  await page.screenshot({ path: test.info().outputPath('colored-workflow-plans.png'), fullPage: true })
+})
+
+test('combined executions are identified while planned and running and remain in saved plan details', async ({ page }) => {
+  const state = await coloredPlansFixture(page)
+  const child = node(page, 'child')
+  // Two plan markers alone do not mean their executions have been combined.
+  await expect(child.locator('.dependency-combined-execution')).toHaveCount(0)
+  const combined = { planCount: 2, plans: state.plans.slice(0, 2).map(plan => ({ id: plan.id, planNumber: plan.planNumber })) }
+  for (const plan of state.plans.slice(0, 2)) plan.nodes.find(node => node.workflowId === 'child').combinedExecution = combined
+  state.monitorRows[1].requests = state.monitorRows[1].requests.map(request => ({ ...request, combinedExecution: combined,
+    actualRunId: null, jobs: [{ jobId: 'job', status: 'PENDING', runId: 'job-' + request.cascadeId }] }))
+  await page.clock.runFor(2500)
+  await expect(child.locator('.dependency-combined-execution')).toHaveText('(combined execution)')
+  await expect(node(page, 'a').locator('.dependency-combined-execution')).toHaveCount(0)
+  await expect(child.getByRole('button', { name: 'Open plan 1 for Child', exact: true })).toHaveAttribute('title', /combined execution/)
+  await child.locator('.dependency-workflow-tile').click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  const tasks = inspector.locator('.dependency-task-list tbody > tr')
+  await expect(tasks).toHaveCount(2)
+  for (const task of await tasks.all()) await expect(task.locator('td').nth(4)).toContainText('(combined execution)')
+  state.monitorRows[1].requests = state.monitorRows[1].requests.map(request => ({ ...request, status: 'RUNNING', actualRunId: 'shared-run',
+    jobs: request.jobs.map(job => ({ ...job, status: 'RUNNING' })) }))
+  await page.clock.runFor(2500)
+  await expect(child.locator('.dependency-combined-execution')).toBeVisible()
+  await child.getByRole('button', { name: 'Open plan 1 for Child', exact: true }).click()
+  await expect(inspector.locator('.run-plan-heading').filter({ hasText: 'Original Child name' })).toContainText('(combined execution)')
+  await inspector.locator('.run-plan-heading').filter({ hasText: 'Original Child name' }).click()
+  await expect(inspector.locator('.run-plan-details').getByText(/Plans .* share one workflow execution\./)).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('combined-workflow-execution.png'), fullPage: true })
+  for (const plan of state.plans.slice(0, 2)) { plan.status = 'SUCCESS'; plan.active = false }
+  state.monitorRows[1].requests = []
+  await page.clock.runFor(2500)
+  await expect(child.locator('.dependency-combined-execution')).toHaveCount(0)
+  await expect(inspector.locator('.run-plan-heading').filter({ hasText: 'Original Child name' })).toContainText('(combined execution)')
+  expect(state.planWrites).toEqual([])
+  expect(state.actions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('colored squares highlight shared workflows without adding connection lines', async ({ page }) => {
+  const rows = [...initialRows.map(row => row.id === 'child' ? { ...row, parentId: 'a', trigger: 'DEP' } : row),
+    { ...base, id: 'child-b', workflowId: 'child', name: 'Child', parentId: 'b', trigger: 'DEP' },
+    { ...base, id: 'next', workflowId: 'next', name: 'Next workflow', parentId: 'child', trigger: 'DEP' }]
+  const state = await coloredPlansFixture(page, rows)
+  const request = (plan, id, parents = []) => ({ cascadeId: plan.id, planNumber: plan.planNumber, planStatus: plan.status,
+    status: 'WAITING', executionId: id + '-' + plan.id, parentExecutionIds: parents.map(parent => parent + '-' + plan.id), jobs: [] })
+  const [two, one] = state.plans
+  state.monitorRows = [
+    { WORKFLOW_ID: 'a', requests: [request(two, 'a')] },
+    { WORKFLOW_ID: 'b', requests: [request(one, 'b')] },
+    { WORKFLOW_ID: 'child', requests: [request(two, 'child', ['a']), request(one, 'child', ['b'])] },
+    { WORKFLOW_ID: 'next', requests: [request(two, 'next', ['child']), request(one, 'next', ['child'])] }
+  ]
+  await page.clock.runFor(2500)
+  const legend = page.getByRole('region', { name: 'Active plan colors', exact: true })
+  await expect(legend.getByRole('button', { name: 'Highlight plan 1', exact: true })).toContainText('3 workflows')
+  const aLine = page.locator('.react-flow__edge[data-id="child"] .react-flow__edge-path')
+  const bLine = page.locator('.react-flow__edge[data-id="child-b"] .react-flow__edge-path')
+  await expect(page.locator('.dependency-plan-line')).toHaveCount(0)
+  await expect(page.locator('.react-flow__edge-path')).toHaveCount(3)
+  await expect(aLine).toHaveCSS('stroke', 'rgb(154, 156, 165)')
+  await expect(aLine).toHaveCSS('stroke-dasharray', '6px, 4px')
+  const parentAColor = await node(page, 'a').locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)
+  const parentBColor = await node(page, 'b').locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)
+  expect(parentAColor).not.toEqual(parentBColor)
+  await expect(node(page, 'child').locator('.dependency-plan-swatch')).toHaveCount(2)
+  await node(page, 'a').getByRole('button', { name: 'Open plan 2 for Parent A', exact: true }).hover()
+  await expect(node(page, 'b')).toHaveCSS('opacity', '0.25')
+  await expect(node(page, 'child')).toHaveCSS('opacity', '1')
+  await expect(bLine).toHaveCSS('opacity', '0.12')
+  await legend.getByRole('button', { name: 'Highlight plan 1', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await page.mouse.move(0, 0)
+  await expect(node(page, 'a')).toHaveCSS('opacity', '0.25')
+  await expect(node(page, 'b')).toHaveCSS('opacity', '1')
+  await legend.getByRole('button', { name: 'Show all plans', exact: true }).click()
+  await expect(node(page, 'a')).toHaveCSS('opacity', '1')
+  await expect(node(page, 'b')).toHaveCSS('opacity', '1')
+  await expect(bLine).toHaveCSS('opacity', '1')
+  await page.screenshot({ path: test.info().outputPath('overlapping-plan-colors.png'), fullPage: true })
+  // Once a selected plan completes, focus clears without changing another plan's color.
+  await legend.getByRole('button', { name: 'Highlight plan 2', exact: true }).click()
+  state.monitorRows = state.monitorRows.map(row => ({ ...row, requests: row.requests.filter(plan => plan.cascadeId !== two.id) }))
+  await page.clock.runFor(2500)
+  await expect(legend.getByRole('button', { name: 'Highlight plan 2', exact: true })).toHaveCount(0)
+  await expect(node(page, 'b')).toHaveCSS('opacity', '1')
+  await expect(legend.getByRole('button', { name: 'Show all plans', exact: true })).toHaveCount(0)
+  expect(state.layoutSubmissions).toEqual([])
+  expect(state.actions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('completed plans leave the workflow markers but remain accessible with recorded decisions in plan history', async ({ page }) => {
+  const state = await coloredPlansFixture(page)
+  await node(page, 'child').getByRole('button', { name: 'Open plan 1 for Child', exact: true }).click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  state.plans[1].active = false; state.plans[1].status = 'SUCCESS'
+  state.monitorRows[1].requests = state.monitorRows[1].requests.filter(plan => plan.planNumber !== 1)
+  await page.clock.runFor(2500)
+  await expect(node(page, 'child').locator('.dependency-plan-marker')).toHaveCount(1)
+  await expect(node(page, 'child').getByRole('button', { name: 'Open plan 2 for Child', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show all plans', exact: true })).toHaveCount(0)
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 1')
+  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
+  const history = inspector.getByRole('region', { name: 'Plan history', exact: true })
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toBeVisible()
+  await history.getByRole('button', { name: 'Decision history for plan 1', exact: true }).click()
+  await expect(inspector.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(inspector.locator('.dm-decision-table')).toContainText('Parent result is too old')
+  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
+  await history.getByRole('combobox', { name: 'Plan status', exact: true }).selectOption('ACTIVE')
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toHaveCount(0)
+  await expect(history.getByRole('button', { name: 'Open plan 2', exact: true })).toBeVisible()
+  await history.getByRole('combobox', { name: 'Plan status', exact: true }).selectOption('')
+  await history.getByRole('searchbox', { name: 'Search plans', exact: true }).fill('1')
+  await history.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toBeVisible()
+  await expect(history.getByRole('button', { name: 'Open plan 2', exact: true })).toHaveCount(0)
+  expect(state.actions).toEqual([])
+  expect(state.planWrites).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('global plan history pages through saved plans and opens historical decisions after a page reload', async ({ page }) => {
+  const state = await coloredPlansFixture(page)
+  state.plans.push(...Array.from({ length: 22 }, (_, index) => ({ ...state.plans[1], id: 'older-' + index,
+    planNumber: 20 + index, name: 'Historical plan ' + index, status: 'SUCCESS', active: false })))
+  await page.getByRole('button', { name: 'Plan history', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'Plan history', exact: true })
+  await expect(history.getByRole('button', { name: 'Open plan 3', exact: true })).toBeVisible()
+  await expect(history.getByRole('button', { name: 'Open plan 41', exact: true })).toHaveCount(0)
+  await history.getByRole('button', { name: 'Older plans', exact: true }).click()
+  await expect(history.getByRole('button', { name: 'Open plan 41', exact: true })).toBeVisible()
+  await history.getByRole('button', { name: 'Decision history for plan 41', exact: true }).click()
+  await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
+  await expect(history.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(history.locator('.dm-decision-table')).toContainText('Parent result is too old')
+  await history.getByRole('button', { name: 'Close plan history', exact: true }).click()
+  await page.reload()
+  await page.getByRole('button', { name: 'Plan history', exact: true }).click()
+  await history.getByRole('button', { name: 'Older plans', exact: true }).click()
+  await history.getByRole('button', { name: 'Open plan 41', exact: true }).click()
+  await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
+  expect(state.planWrites).toEqual([])
   expect(state.errors).toEqual([])
 })

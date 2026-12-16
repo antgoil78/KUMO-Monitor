@@ -3,6 +3,7 @@ import LoadingState from '../components/LoadingState.jsx'
 import { api, configurationApi } from '../api.js'
 import { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import DependencyWorkspace from '../components/DependencyWorkspace.jsx'
+import { PlanHistoryDialog } from '../components/PlanHistory.jsx'
 import Dialog from '../components/DependencyDialog.jsx'
 import useOrchestrationMonitor, { applySubmission } from '../utils/useOrchestrationMonitor.js'
 import { dependencyActions } from '../utils/dependencyActions.js'
@@ -199,7 +200,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
     {!catalog && feedback}
     {catalog && layoutData && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} onWorkflowMenuOpen={source === 'POSTGRES' ? live.refresh : undefined} disabled={busy} initialQuery={workflowName} feedback={feedback}
-      historyAction={<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button>}
+      historyAction={<>{source === 'POSTGRES' && <button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'planHistory' })}>Plan history</button>}<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button></>}
       actions={<>
         <button className="button primary" type="button" disabled={busy || !dirty || (rulesDirty && errors.length > 0)} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
         {dirty && <button className="button" type="button" disabled={busy} onClick={() => { setRows(structuredClone(saved)); canvas.current?.restoreLayout(savedLayout); setLayoutDraft(structuredClone(savedLayout)); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button>}
@@ -214,5 +215,6 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     {dialog?.type === 'history' && <Dialog title="Configuration history" onClose={() => setDialog(null)}>
       {catalog.revisions?.length > 0 ? <ol className="od-history">{catalog.revisions.map(item => <li key={item.revision}><strong>Revision {item.revision}</strong><span>{item.changed_by}</span><time dateTime={item.changed_at}>{new Date(item.changed_at).toLocaleString()}</time></li>)}</ol> : <p className="od-help">No configuration history is available{revision ? ` for revision ${revision}` : ''}.</p>}
     </Dialog>}
+    {dialog?.type === 'planHistory' && <PlanHistoryDialog onClose={() => setDialog(null)} />}
   </section>
 }

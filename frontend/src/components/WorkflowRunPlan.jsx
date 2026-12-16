@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import StatusBadge from './StatusBadge.jsx'
 import './WorkflowRunPlan.css'
+import { combinedExecutionTitle } from '../utils/dependencyPlans.js'
 
 function parentCondition(parent) {
   if (!parent.allow) return 'Blocked by dependency rule'
@@ -47,8 +48,9 @@ export default function WorkflowRunPlan({ plan, actual = false }) {
     const descendants = children.get(key) || []
     return <li key={key}>
       <details className={`run-plan-node${key === plan.rootKey ? ' run-plan-entry' : ''}`} open={plan.recovery && key === plan.rootKey ? true : undefined}>
-        <summary className="run-plan-heading"><strong>{node.name}</strong>{actual && <span className="run-plan-actual-status"><StatusBadge status={node.status} /></span>}{node.parents.length > 0 && <span className="run-plan-condition"> — {conditionSummary(node.parents)}</span>}</summary>
+        <summary className="run-plan-heading"><strong>{node.name}</strong>{node.combinedExecution && <span className="run-plan-combined" title={combinedExecutionTitle(node.combinedExecution)}> (combined execution)</span>}{actual && <span className="run-plan-actual-status"><StatusBadge status={node.status} /></span>}{node.parents.length > 0 && <span className="run-plan-condition"> — {conditionSummary(node.parents)}</span>}</summary>
         <div className="run-plan-details">
+          {node.combinedExecution && <p className="form-help">{combinedExecutionTitle(node.combinedExecution)}</p>}
           {actual && node.message && <p>{node.message}</p>}
           {node.parents.length > 0 && <ul className="run-plan-parents" aria-label={`Parents of ${node.name}`}>{node.parents.map(parent => <li key={parent.key}>
             <strong>{parent.name}</strong>{!parent.inPlan && <span className="run-plan-external">Existing result · not rerun{parent.status && ` · ${parent.status}`}</span>}

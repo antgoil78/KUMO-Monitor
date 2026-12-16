@@ -130,8 +130,8 @@ class DependencyScenarioTests(unittest.TestCase):
             records = {g: self.graphs.read(g) for g in groups}
             if all(r['cascade']['state'] == 'SUCCESS' for r in records.values()):
                 return
-            active = [(g, self.names[n['node_key']]) for g,r in records.items()
-                      for n in r['nodes'] if n['run_state'] in ('QUEUED', 'RUNNING')]
+            active = list({n['run_id']:(g,self.names[n['node_key']]) for g,r in records.items()
+                      for n in r['nodes'] if n['run_state'] in ('QUEUED', 'RUNNING')}.values())
             self.assertTrue(active, 'No active work can release the waiting workflows')
             for index, (_, name) in enumerate(active):
                 for _, other in active[index+1:]:
@@ -179,9 +179,9 @@ class DependencyScenarioTests(unittest.TestCase):
         self.assertEqual(self.rows_by_name()['WF4']['run']['message'], 'Waiting for child WF5 (running) to complete')
         self.outcome(five,'WF5'); self.drain()
         self.assertIsNotNone(self.node(queued,'WF4')['run_id'])
-        self.assertEqual(self.node(five,'WF7')['run_state'], 'QUEUED')
+        self.assertIsNone(self.node(five,'WF7')['run_id'])
         # The child workflow releases WF4 as soon as its own jobs finish;
-        # its entire downstream group does not have to finish first.
+        # the shared join waits for the scheduled plan's parents as well.
         self.finish_groups([queued,five])
         admitted = [d for d in self.decisions(queued) if d['decision']=='NODE_ADMITTED' and d['facts']['workflowName']=='WF4']
         self.assertEqual(len(admitted), 1)
@@ -324,14 +324,16 @@ class DependencyScenarioTests(unittest.TestCase):
             self.assertTrue(all(self.node(group,name)['run_id'] for group,name in zip(groups,order)))
             self.finish_groups(groups)
 
-    def test_full_scope_wf5_before_wf2_completes_while_reverse_admission_is_rejected(self):
+    def test_overlapping_wf5_waits_for_wf2_plan_parents_while_reverse_admission_is_rejected(self):
         for name in ['WF3','WF6']:
             seed=self.start(name); self.drain(); self.outcome(seed,name); self.drain()
         five=self.start('WF5',children=True)
         two=self.start('WF2',children=True)
-        self.drain(); self.running(five,'WF5'); self.running(two,'WF2')
+        self.drain(); self.running(two,'WF2')
+        self.assertIsNone(self.node(five,'WF5')['run_id'])
         self.assertIsNone(self.node(two,'WF4')['run_id'])
-        self.assertIn('child WF5 (running)',self.rows_by_name()['WF4']['run']['message'])
+        self.outcome(two,'WF2');self.drain()
+        self.assertIsNotNone(self.node(two,'WF4')['run_id'])
         self.finish_groups([five,two])
         self.assertEqual(sum(len(self.graphs.read(g)['nodes']) for g in [five,two]),13)
         self.clear_work()
@@ -424,28 +426,169 @@ class DependencyScenarioTests(unittest.TestCase):
     def test_two_overlapping_full_cascades_finish_without_duplicate_or_adjacent_active_workflows(self):
         older = self.start('WF4', children=True)
         newer = self.start('WF1', children=True)
-        expected = {older: 7, newer: 10}
-        for _ in range(40):
-            self.drain()
-            groups = [self.graphs.read(group) for group in expected]
-            if all(g['cascade']['state'] == 'SUCCESS' for g in groups):
-                break
-            active = [(str(g['cascade']['id']), self.names[n['node_key']]) for g in groups
-                      for n in g['nodes'] if n['run_state'] in ('QUEUED','RUNNING')]
-            self.assertTrue(active, 'Both cascades are stuck with no runnable task')
-            for index, (_, name) in enumerate(active):
-                for _, other in active[index+1:]:
-                    self.assertNotEqual(name, other, 'Duplicate workflow admitted across generations')
-                    self.assertNotIn((name,other), EDGES)
-                    self.assertNotIn((other,name), EDGES)
-            for group, name in active:
-                self.outcome(group, name)
-        else:
-            self.fail('Cascades did not finish in 40 frontiers')
-        self.assertEqual(len(self.store.status()['runs']), sum(expected.values()))
-        for group, count in expected.items():
-            self.assertEqual(len(self.graphs.read(group)['nodes']), count)
-            self.assertEqual(self.graphs.read(group)['cascade']['state'], 'SUCCESS')
+        self.finish_groups([older,newer])
+        self.assertEqual(len(self.store.status()['runs']),10)
+        for name in NAMES[3:]:
+            self.assertEqual(self.node(older,name)['run_id'],self.node(newer,name)['run_id'])
+        for group,count in [(older,7),(newer,10)]:
+            self.assertEqual(len(self.graphs.read(group)['nodes']),count)
+            self.assertEqual(self.graphs.read(group)['cascade']['state'],'SUCCESS')
+
+    def test_three_overlapping_plans_share_one_run_and_attempt_log_per_workflow(self):
+        groups=[self.start(name,children=True) for name in ['WF7','WF4','WF1']]
+        # Worker recreation and competing dispatchers must retain the sharing.
+        self.worker=DependencyWorker(Store(self.store.settings))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda _: DependencyWorker(self.store).step(),range(2)))
+        self.assertIsNone(self.node(groups[0],'WF7')['run_id'])
+        self.finish_groups(groups)
+        self.assertEqual(len(self.store.status()['runs']),10)
+        nodes=[self.node(g,'WF7') for g in groups]
+        self.assertEqual(len({n['run_id'] for n in nodes}),1)
+        self.assertEqual(len({n['id'] for n in nodes}),3)
+        history=self.monitor.history(dict(workflowId=self.ids['WF7']))['runs']
+        self.assertEqual(len(history),3)
+        self.assertTrue(all(r['status']=='SUCCESS' for r in history))
+        self.assertEqual(len({r['jobs'][0]['executionId'] for r in history}),1)
+        for g in groups:
+            self.assertTrue(any(d['run_id']==nodes[0]['run_id'] for d in self.decisions(g)))
+
+    def test_shared_workflow_waits_for_parents_from_every_plan(self):
+        older=self.start('WF4',children=True)
+        newer=self.start('WF1',children=True)
+        self.drain()
+        self.assertIsNone(self.node(older,'WF4')['run_id'])
+        self.outcome(newer,'WF1');self.drain()
+        self.outcome(newer,'WF2');self.drain()
+        self.assertIsNone(self.node(older,'WF4')['run_id'])
+        self.outcome(newer,'WF3');self.drain()
+        self.assertIsNotNone(self.node(older,'WF4')['run_id'])
+        self.assertEqual(self.node(older,'WF4')['run_id'],self.node(newer,'WF4')['run_id'])
+        self.assertEqual(len(self.node(newer,'WF4')['parent_runs']),2)
+        self.assertEqual(self.node(older,'WF4')['parent_runs'],{})
+
+    def test_combined_execution_is_visible_while_planned_and_in_completed_plan_history(self):
+        from task_engine.decision_monitor import DecisionMonitor
+        older=self.start('WF4',children=True)
+        newer=self.start('WF1',children=True)
+        requests=next(row for row in self.monitor.payload()['rows'] if row['WORKFLOW_NAME']=='WF4')['requests']
+        self.assertEqual(len(requests),2)
+        self.assertTrue(all(request['actualRunId'] is None for request in requests))
+        shared=requests[0]['combinedExecution']
+        self.assertEqual(shared['planCount'],2)
+        self.assertEqual({plan['id'] for plan in shared['plans']},{older,newer})
+        self.assertEqual(requests[1]['combinedExecution'],shared)
+        self.assertFalse(self.store.status()['runs'])  # Reading does not admit work.
+        saved=DecisionMonitor(self.store).plan(older)['plan']
+        self.assertEqual(next(node for node in saved['nodes'] if node['name']=='WF4')['combinedExecution'],shared)
+        self.finish_groups([older,newer])
+        history=[run for run in self.monitor.history(dict(workflowId=self.ids['WF4']))['runs'] if run['cascadeId'] in {older,newer}]
+        self.assertEqual(len(history),2)
+        self.assertEqual(len({run['actualRunId'] for run in history}),1)
+        self.assertTrue(all(run['combinedExecution']==shared for run in history))
+        saved=DecisionMonitor(self.store).plan(newer)['plan']
+        self.assertEqual(next(node for node in saved['nodes'] if node['name']=='WF4')['combinedExecution'],shared)
+
+    def test_already_admitted_execution_stays_separate_but_planned_descendants_share(self):
+        older=self.start('WF4',children=True);self.drain()
+        first=self.node(older,'WF4')['run_id']
+        newer=self.start('WF1',children=True)
+        self.finish_groups([older,newer])
+        self.assertNotEqual(first,self.node(newer,'WF4')['run_id'])
+        separate=self.monitor.history(dict(workflowId=self.ids['WF4']))['runs']
+        self.assertTrue(all(run['combinedExecution'] is None for run in separate))
+        for name in NAMES[4:]:
+            self.assertEqual(self.node(older,name)['run_id'],self.node(newer,name)['run_id'])
+        self.assertEqual(len(self.store.status()['runs']),11)
+
+    def test_cancel_one_plan_preserves_shared_execution_for_the_other_plan(self):
+        for started in [False,True]:
+            with self.subTest(started=started):
+                self.clear_work()
+                older=self.start('WF4',children=True)
+                newer=self.start('WF1',children=True)
+                self.drain()
+                if started:
+                    self.outcome(newer,'WF1');self.drain()
+                    for name in ['WF2','WF3']:self.outcome(newer,name)
+                    self.drain();self.running(newer,'WF4')
+                run=self.node(newer,'WF4')['run_id']
+                self.graphs.cancel(older);self.drain()
+                self.assertEqual(self.graphs.read(older)['cascade']['state'],'CANCELLED')
+                requests=next(row for row in self.monitor.payload()['rows'] if row['WORKFLOW_NAME']=='WF4')['requests']
+                self.assertTrue(all(request['combinedExecution'] is None for request in requests))
+                if run:
+                    self.assertFalse(self.store.read(run)['run']['cancel_requested'])
+                    self.assertIsNone(self.node(older,'WF4')['run_id'])
+                self.finish_groups([newer])
+                self.assertEqual(len(self.store.status()['runs']),10)
+
+    def test_rejected_parent_plan_does_not_discard_an_independently_valid_shared_plan(self):
+        older=self.start('WF4',children=True)
+        newer=self.start('WF1',children=True)
+        self.drain();self.outcome(newer,'WF1','FAILED');self.drain()
+        self.assertEqual(self.node(newer,'WF4')['state'],'BLOCKED')
+        self.assertIsNone(self.node(newer,'WF4')['run_id'])
+        self.finish_groups([older]);self.drain()
+        self.assertEqual(self.graphs.read(newer)['cascade']['state'],'FAILED')
+        self.assertEqual(len(self.store.status()['runs']),8)
+
+    def test_shared_failure_and_unknown_outcomes_are_observed_without_duplicate_execution(self):
+        for outcome in ['FAILED','UNKNOWN']:
+            with self.subTest(outcome=outcome):
+                self.clear_work()
+                older=self.start('WF4',children=True)
+                newer=self.start('WF1',children=True)
+                self.drain();self.outcome(newer,'WF1');self.drain()
+                for name in ['WF2','WF3']:self.outcome(newer,name)
+                self.drain();self.outcome(older,'WF4',outcome);self.drain()
+                for group in [older,newer]:
+                    self.assertEqual(self.node(group,'WF4')['run_state'],outcome)
+                    self.assertIsNone(self.node(group,'WF5')['run_id'])
+                if outcome=='UNKNOWN':
+                    requests=self.rows_by_name()['WF4']['requests']
+                    self.assertEqual(len({r['actualRunId'] for r in requests}),1)
+                    self.assertTrue(all(r['status']=='UNKNOWN' for r in requests))
+                    self.outcome(older,'WF4');self.finish_groups([older,newer])
+                    self.assertEqual(len(self.store.status()['runs']),10)
+                else:
+                    self.assertTrue(all(self.graphs.read(g)['cascade']['state']=='FAILED' for g in [older,newer]))
+                    self.assertEqual(len(self.store.status()['runs']),4)
+
+    def test_different_configuration_revisions_keep_separate_execution_groups(self):
+        older=self.start('WF4',children=True)
+        CatalogConfiguration(self.store).workflow(self.ids['WF1'],dict(revision=1,description='Next revision'),'EDITOR')
+        newer=self.start('WF1',children=True)
+        self.assertNotEqual(self.node(older,'WF4')['execution_group_id'],self.node(newer,'WF4')['execution_group_id'])
+        self.finish_groups([older,newer])
+        self.assertEqual(len(self.store.status()['runs']),17)
+
+    def test_upgrade_preserves_plans_and_coalesces_existing_planned_workflows(self):
+        groups=[self.start(name,children=True) for name in ['WF7','WF4','WF1']]
+        snapshots=[self.graphs.read(g)['cascade']['snapshot'] for g in groups]
+        with self.store.connect() as conn:
+            conn.execute('DROP INDEX kumo_task_engine.cascade_nodes_execution_group')
+            conn.execute('ALTER TABLE kumo_task_engine.cascade_nodes DROP COLUMN execution_group_id')
+            conn.execute('ALTER TABLE kumo_task_engine.cascade_nodes ADD CONSTRAINT cascade_nodes_run_id_key UNIQUE(run_id)')
+            conn.execute('DELETE FROM kumo_task_engine.schema_version WHERE version=12')
+        self.store.initialize();self.store.initialize()
+        self.assertEqual([self.graphs.read(g)['cascade']['snapshot'] for g in groups],snapshots)
+        self.finish_groups(groups)
+        self.assertEqual(len(self.store.status()['runs']),10)
+
+    def test_cancelling_last_shared_plan_cancels_the_native_run(self):
+        older=self.start('WF4',children=True)
+        newer=self.start('WF1',children=True)
+        self.drain();self.outcome(newer,'WF1');self.drain()
+        for name in ['WF2','WF3']:self.outcome(newer,name)
+        self.drain()
+        run=self.node(older,'WF4')['run_id']
+        self.graphs.cancel(older);self.drain()
+        self.assertFalse(self.store.read(run)['run']['cancel_requested'])
+        self.graphs.cancel(newer);self.drain()
+        self.assertTrue(self.store.read(run)['run']['cancel_requested'])
+        self.assertEqual(self.store.read(run)['run']['state'],'CANCELLED')
+        self.assertTrue(all(self.graphs.read(g)['cascade']['state']=='CANCELLED' for g in [older,newer]))
 
     def test_external_join_pins_current_parent_and_never_falls_back_to_older_success(self):
         for result in ['SUCCESS','FAILED','CANCELLED','UNKNOWN']:
@@ -546,12 +689,13 @@ class DependencyScenarioTests(unittest.TestCase):
         self.assertEqual(len(group['nodes']), 10)
         self.assertEqual(self.graphs.read(manual)['cascade']['snapshot'], before)
         scheduled = str(group['cascade']['id'])
-        for frontier in [['WF1'],['WF2','WF3'],['WF4'],['WF5','WF6'],['WF7'],['WF8','WF9'],['WF10']]:
+        self.assertEqual(self.node(manual,'WF1')['run_id'],self.node(scheduled,'WF1')['run_id'])
+        for frontier in [['WF2','WF3'],['WF4'],['WF5','WF6'],['WF7'],['WF8','WF9'],['WF10']]:
             for name in frontier:
                 self.outcome(scheduled,name)
             self.drain()
         self.assertEqual(self.graphs.read(scheduled)['cascade']['state'],'SUCCESS')
-        self.assertEqual(len(self.store.status()['runs']),11)
+        self.assertEqual(len(self.store.status()['runs']),10)
         rejected = next(d for d in self.decisions(manual) if d['decision']=='PENDING_SCOPE_INCOMPATIBLE')
         self.assertEqual(len(rejected['facts']['missingKeys']),9)
         self.assertTrue(any(d['decision']=='REQUEST_ACCEPTED' and len(d['facts']['selectedKeys'])==10
@@ -597,6 +741,9 @@ class DependencyScenarioTests(unittest.TestCase):
         scheduled = str(Schedules(self.store).status()['occurrences'][0]['cascade_id'])
         self.assertNotEqual(manual,scheduled)
         self.assertEqual(self.graphs.read(scheduled)['cascade']['graph_revision'],2)
+        requests=next(row for row in self.monitor.payload()['rows'] if row['WORKFLOW_NAME']=='WF1')['requests']
+        self.assertEqual(len(requests),2)
+        self.assertTrue(all(request['combinedExecution'] is None for request in requests))
         decision = next(d for d in self.decisions(manual) if d['decision']=='PENDING_SCOPE_INCOMPATIBLE')
         self.assertEqual(decision['facts']['pendingRevision'],1)
         self.assertEqual(decision['facts']['missingKeys'],[])

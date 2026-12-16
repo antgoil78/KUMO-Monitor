@@ -8,6 +8,7 @@ import ActionIcon from './ActionIcon.jsx'
 import DependencyNote, { NoteDialog, noteNode, readNotes, serializeNotes } from './DependencyNote.jsx'
 import { dependencyCondition, dependencyConditions, workflowParentIssue } from '../utils/orchestrationDependencies.js'
 import { dependencyScope } from '../utils/workflowDag.js'
+import { connectionPlans, workflowPlans } from '../utils/dependencyPlans.js'
 import '../pages/WorkflowFlow.css'
 import './DependencyCanvas.css'
 
@@ -47,7 +48,7 @@ function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerE
 const edgeTypes = { straight: DependencyEdge }
 const outcomePorts = [
   { port: 'success', label: 'Success', color: '#6abe9e', rules: dependencyConditions.find(condition => condition.value === 'OnSuccess').rules },
-  { port: 'unconditional', label: 'Unconditional', color: '#7a9189', lineColor: '#000000', rules: dependencyConditions.find(condition => condition.value === 'Unconditional').rules },
+  { port: 'unconditional', label: 'Unconditional', color: '#9a9ca5', lineColor: '#9a9ca5', rules: dependencyConditions.find(condition => condition.value === 'Unconditional').rules },
   { port: 'failure', label: 'Error', color: '#cd5362', rules: dependencyConditions.find(condition => condition.value === 'OnError').rules }
 ]
 
@@ -101,6 +102,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const disabled = externalDisabled || Boolean(noteDialog)
   const [connectionSource, setConnectionSource] = useState(null)
   const [notice, setNotice] = useState('')
+  const [selectedPlan, setSelectedPlan] = useState(null)
+  const [previewPlan, setPreviewPlan] = useState(null)
   const workflows = useMemo(() => rows.filter(row => !row.jobId && row.id === row.workflowId), [rows])
   const rules = useMemo(() => rows.filter(row => !row.jobId && row.parentId), [rows])
   const technologies = useMemo(() => workflowTechnologies(rows, jobs), [rows, jobs])
@@ -108,6 +111,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const [nodes, setNodes, onNodesChange] = useNodesState([...savedNotes, ...layout.map(node => ({ ...node, position: savedPositions.get(node.id) || node.position }))])
   const instance = useRef(null)
   const canvas = useRef(null)
+  const rightPress = useRef(null)
   const firstLayout = useRef(true)
   const [layoutEpoch, setLayoutEpoch] = useState(0)
   const imported = useRef(importLocal && (savedPositions.size > 0 || savedNotes.length > 0))
@@ -157,6 +161,22 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   }, [positions, noteSnapshot, dragging, layoutEpoch, onLayoutChange])
 
   const members = useMemo(() => new Set(workflowIds || workflows.map(row => row.workflowId)), [workflowIds, workflows])
+  const plansByWorkflow = useMemo(() => new Map(workflows.map(row => [row.workflowId, workflowPlans(liveRows?.get(row.workflowId))])), [workflows, liveRows])
+  const activePlans = useMemo(() => {
+    const plans = new Map()
+    for (const [workflowId, entries] of plansByWorkflow) {
+      if (!members.has(workflowId)) continue
+      for (const plan of entries) {
+        if (!plans.has(plan.cascadeId)) plans.set(plan.cascadeId, { ...plan, workflowId, workflowCount: 0 })
+        plans.get(plan.cascadeId).workflowCount++
+      }
+    }
+    return [...plans.values()].sort((a, b) => a.planNumber - b.planNumber)
+  }, [plansByWorkflow, members])
+  const highlightedPlan = [previewPlan, selectedPlan].find(id => activePlans.some(plan => plan.cascadeId === id)) || null
+  useEffect(() => {
+    if (selectedPlan && !activePlans.some(plan => plan.cascadeId === selectedPlan)) setSelectedPlan(null)
+  }, [activePlans, selectedPlan])
   const results = useMemo(() => workflows.filter(row => members.has(row.workflowId) && row.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name)), [workflows, query, members])
   const matches = useMemo(() => {
@@ -180,6 +200,17 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     return () => document.removeEventListener('pointerdown', outside)
   }, [searchOpen])
   useEffect(() => { if (disabled) { setSearchOpen(false); setViewMenu(null) } }, [disabled])
+  useEffect(() => {
+    const clear = () => { rightPress.current = null }
+    window.addEventListener('pointerup', clear)
+    window.addEventListener('pointercancel', clear)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('pointerup', clear)
+      window.removeEventListener('pointercancel', clear)
+      window.removeEventListener('blur', clear)
+    }
+  }, [])
   useEffect(() => {
     if (!panningNoteId) return
     const finish = () => setPanningNoteId(null)
@@ -317,9 +348,12 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onRemove: () => removeNote(node.id) } }
     const workflow = workflows.find(row => row.workflowId === node.id)
     const definition = definitions?.find(row => String(row.WORKFLOW_ID) === node.id)
-    const input = { port: 'input', color: '#88a99c' }
+    const input = { port: 'input', color: '#6b7b90' }
     const reference = referenceIds.has(node.id)
+    const plans = plansByWorkflow.get(node.id) || []
+    const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
     return { ...node, type: reference ? 'reference' : 'workflow', position: referencePositions.get(node.id) || node.position,
+      style: { ...node.style, opacity: faded ? 0.25 : undefined },
       hidden: !visibleIds.has(node.id), draggable: !disabled && !reference, selectable: !reference, focusable: !reference, connectable: !disabled && !reference,
       selected: !reference && node.selected, zIndex: node.selected && !reference ? 12 : 11,
       ariaLabel: reference ? `${workflow.name}: External dependency, read-only` : undefined,
@@ -327,6 +361,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onKeyDownCapture: event => { if (!reference && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) onInspect?.(node.id) } },
       data: { label: workflow.name, description: definition?.WORKFLOW_GROUP || 'Dependency configuration', tone: 'neutral',
         technologies: technologies.get(node.id) || [], status: dependencyWorkflowStatus(liveRows?.get(node.id)), enabled: definition?.IS_ENABLED ?? liveRows?.get(node.id)?.IS_ENABLED,
+        plans, onPreviewPlan: setPreviewPlan,
+        onOpenPlan: reference ? undefined : planId => { setSelectedPlan(planId); onInspect?.(node.id, planId) },
         dependencyEditor: true, parentCount: rules.filter(row => row.workflowId === node.id).length,
         jobCount: rows.filter(row => row.jobId && row.workflowId === node.id).length,
         inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: !reference && Boolean(node.selected), reference, disabled: disabled || reference } }
@@ -335,12 +371,14 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const port = rulePort(row), color = port.lineColor || port.color
     const reference = referenceIds.has(row.parentId) || referenceIds.has(row.workflowId)
     const visible = visibleIds.has(row.parentId) && visibleIds.has(row.workflowId) && (matches.has(row.parentId) || matches.has(row.workflowId))
+    const plans = reference ? [] : connectionPlans(plansByWorkflow.get(row.parentId) || [], plansByWorkflow.get(row.workflowId) || [])
+    const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
     return { id: row.id, source: row.parentId, target: row.workflowId, sourceHandle: `out-${port.port}`, targetHandle: 'in-input',
       hidden: !visible, type: 'straight', zIndex: 10, selectable: !reference, focusable: !reference,
       data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
       ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
       domAttributes: { onKeyDown: event => { if (!disabled && !reference && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
-      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
+      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: faded ? 0.12 : reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
   })
   function connect(connection) {
     if (disabled || !members.has(connection.source) || !members.has(connection.target)) return
@@ -394,6 +432,21 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       </div>
     </div>
     {viewTabs}
+    {activePlans.length > 0 && <section className="dependency-plan-legend" aria-label="Active plan colors">
+      <div className="dependency-plan-legend-items">
+        {activePlans.map(plan => <div key={plan.cascadeId} className={`dependency-plan-key${highlightedPlan === plan.cascadeId ? ' is-highlighted' : ''}`} style={{ '--plan-color': plan.color }}>
+          <button type="button" className="dependency-plan-select" aria-label={`Highlight plan ${plan.planNumber}`} aria-pressed={selectedPlan === plan.cascadeId}
+            onMouseEnter={() => setPreviewPlan(plan.cascadeId)} onMouseLeave={() => setPreviewPlan(null)}
+            onFocus={() => setPreviewPlan(plan.cascadeId)} onBlur={() => setPreviewPlan(null)}
+            onClick={() => setSelectedPlan(current => current === plan.cascadeId ? null : plan.cascadeId)}>
+            <span className="dependency-plan-swatch" aria-hidden="true" /><span>Plan {plan.planNumber}<small>{plan.workflowCount} {plan.workflowCount === 1 ? 'workflow' : 'workflows'} in worksheet</small></span>
+          </button>
+          <button type="button" className="dependency-plan-open" aria-label={`Open plan ${plan.planNumber}`} title="Open saved plan and decisions"
+            onClick={() => { setSelectedPlan(plan.cascadeId); onInspect?.(plan.workflowId, plan.cascadeId) }}>↗</button>
+        </div>)}
+        {selectedPlan && <button type="button" className="dependency-plan-reset" onClick={() => { setSelectedPlan(null); setPreviewPlan(null) }}>Show all plans</button>}
+      </div>
+    </section>}
     <div className="visually-hidden" role="status" aria-live="polite">{connectionSource ? `Connect ${connectionSource.port.label.toLowerCase()} from ${workflows.find(row => row.id === connectionSource.nodeId)?.name} to a child.` : ''}</div>
     {noteDialog && <NoteDialog note={noteDialog.note} onClose={() => setNoteDialog(null)} onSave={values => {
       if (noteDialog.note) setNodes(current => current.map(node => node.id === noteDialog.note.id ? { ...node, data: { ...node.data, ...values } } : node))
@@ -416,10 +469,32 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     </div>, document.body)}
     <div ref={canvas} id="dependency-active-view" role="tabpanel" aria-labelledby={viewId ? `dependency-tab-${viewId}` : undefined} className="workflow-flow-canvas dependency-canvas" aria-label="Editable workflow dependencies"
       onPointerDownCapture={event => {
+        if (event.button === 2) {
+          rightPress.current = null
+          const node = event.target.closest('.react-flow__node')
+          if (event.target.closest('.react-flow__pane') && (!node || node.classList.contains('react-flow__node-note')) &&
+              !event.target.closest('.react-flow__edge, .react-flow__handle')) {
+            rightPress.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, nodeId: node?.dataset.id }
+          }
+        }
         if (![0, 2].includes(event.button)) return
         const note = event.target.closest('.react-flow__node-note')
         if (!note || (event.button === 0 && event.target.closest('.dependency-note-heading, .react-flow__resize-control'))) return
         setPanningNoteId(note.dataset.id); setViewMenu(null)
+      }}
+      onPointerMoveCapture={event => {
+        const press = rightPress.current
+        if (press?.pointerId === event.pointerId) press.distance = Math.max(press.distance, Math.hypot(event.clientX - press.x, event.clientY - press.y))
+      }}
+      onPointerUpCapture={event => {
+        const press = rightPress.current
+        rightPress.current = null
+        if (event.button !== 2 || press?.pointerId !== event.pointerId ||
+            Math.max(press.distance, Math.hypot(event.clientX - press.x, event.clientY - press.y)) > 5) return
+        // React Flow suppresses its pane menu after any pointer movement.
+        // Wait for its pan gesture to finish, then allow normal click jitter.
+        const node = press.nodeId ? instance.current?.getNode(press.nodeId) : null
+        requestAnimationFrame(() => { if (canvas.current) openViewOptions(event, node) })
       }}>
       <div className="dependency-canvas-notices">
         {feedback}
@@ -431,21 +506,18 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onNodeContextMenu={(event, node) => {
           if (node.type === 'note') { event.preventDefault(); return }
           openViewOptions(event, node)
-        }} onPaneContextMenu={event => {
-          const node = event.target.closest?.('.react-flow__node')
-          openViewOptions(event, node ? instance.current?.getNode(node.dataset.id) : null)
         }}
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}
         isValidConnection={connection => !disabled && members.has(connection.source) && members.has(connection.target) && outcomePorts.some(port => `out-${port.port}` === connection.sourceHandle) && !workflowParentIssue(rows, connection.target, connection.source)}
-        connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#000000', strokeWidth: 4 }}
+        connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#9a9ca5', strokeWidth: 4 }}
         onEdgeClick={(_event, edge) => { if (!disabled && !edge.data.reference) onEdit(rules.find(row => row.id === edge.id)) }}
         onEdgeContextMenu={(event, edge) => { if (edge.data.reference) { event.preventDefault(); event.stopPropagation() } }}
         nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false} panOnDrag={[0, 1, 2]}
         zIndexMode="manual" fitView={!initialViewport} fitViewOptions={{ padding: 0.15 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}>
         <ConnectionCancellation canvas={canvas} disabled={disabled} onCancel={setConnectionSource} />
-        <Background variant={BackgroundVariant.Lines} color="#d7e5df" gap={20} lineWidth={0.65} />
-        <MiniMap pannable zoomable nodeColor={node => node.type === 'note' ? node.data.color : node.type === 'reference' ? '#b1b8b5' : '#82b9a8'} maskColor="rgba(225,237,230,.65)" />
+        <Background variant={BackgroundVariant.Lines} color="#252a35" gap={20} lineWidth={0.65} />
+        <MiniMap pannable zoomable bgColor="#191c24" nodeColor={node => node.type === 'note' ? node.data.color : node.type === 'reference' ? '#414b5b' : '#65748a'} maskColor="rgba(0,0,0,.4)" />
         <Controls showInteractive={false} />
       </ReactFlow>
       {!matches.size && <div className="dependency-canvas-empty">No workflows to display.</div>}

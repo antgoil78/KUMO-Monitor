@@ -239,6 +239,36 @@ same PostgreSQL transaction, including waiting executions in other groups.
 Disabling a workflow pauses its schedule; accepted work retains its snapshot.
 Imported schedules stay inactive until explicitly enabled. Standalone trial
 schedules retain their earlier overlap policy.
+
+Overlapping catalog plans share each workflow that is still **Planned** and
+uses the same configuration revision. The shared execution waits for the
+required parents of every participating plan, then creates one run and one
+set of job attempts. Each plan keeps its own parent bindings and history, with
+the same execution outcome and log. Already admitted executions, independent
+job runs and recovery plans remain separate. Cancelling one plan withdraws its
+participation; the shared run continues while another plan still needs it.
+Migration `012_shared_planned_runs.sql` retains existing plans and history;
+the dispatcher also coalesces compatible Planned entries accepted before upgrade.
+
+Each accepted plan has a stable number, shared by every workflow in that plan.
+Dependencies shows large colored squares above each workflow, using twelve
+distinct colors. Multiple squares and stripes mark workflows shared by multiple
+plans. Colors stay consistent across worksheets and refreshes. Hover or focus
+a square or legend entry to trace one plan; select a legend entry
+to keep it highlighted, or **Show all plans** to restore the full view. Click a
+workflow's square to open that exact saved plan in the bottom panel. The legend
+retains plan numbers for lookup. Workflows whose Planned entries share an
+execution show **(combined execution)** on the canvas, task rows and saved plan
+details; the tooltip identifies the participating plans. This uses the engine's
+shared reservation or actual run binding, rather than counting plan markers.
+**Plan history** on
+the Dependencies toolbar lists all saved plans; the same control in a workflow's
+Execution plans tab filters history to that workflow. Search by plan number,
+workflow or user, filter by status, and page back to completed plans. Each entry
+opens its saved plan or **Decision history**, even after the plan has finished
+or the page has been reloaded. Migration `013_plan_numbers.sql` numbers existing
+plans in creation order and retains their snapshots and recorded decisions.
+
 The DEV catalog schedule migration registers every saved cron/timezone as a
 paused backend schedule, including intent for disabled workflows. It preserves
 existing PostgreSQL schedule edits, configuration revisions and execution history.
@@ -469,8 +499,9 @@ For catalog schedules, an existing queued workflow can fulfill a due occurrence
 only when its frozen group contains every requested downstream workflow and
 uses the current catalog revision. A manual workflow-only run cannot absorb a
 schedule requiring descendants. The scheduler creates a separate queued group
-and leaves the manual snapshot intact; the normal overlap rules determine when
-each workflow can start. Compatible queued groups still share due occurrences.
+and leaves the manual snapshot intact. Any workflows still Planned in both
+groups can share execution without losing the scheduled group's descendants.
+Compatible queued groups still share due occurrences.
 Groups with cancellation already requested are excluded from reuse, including
 their waiting descendants. A newly due occurrence gets a separate group and
 retains its own cancellation state. It waits for conflicting native work to

@@ -328,7 +328,7 @@ class PostgresMonitorTests(unittest.TestCase):
         self.assertEqual(len(child['parent_runs']),2)
         self.assertEqual(len(self.store.status()['runs']),3)
 
-    def test_scheduled_grandparent_can_advance_alongside_a_nonadjacent_descendant(self):
+    def test_scheduled_grandparent_advances_before_shared_planned_descendant(self):
         worker=DependencyWorker(self.store)
         other=self.start('WF3',include_children=False);worker.step();self.complete(other,'WF3')
         while worker.step():pass
@@ -340,15 +340,26 @@ class PostgresMonitorTests(unittest.TestCase):
         parent_key=self.graph['definition']['workflowKeys'][self.ids['WF1']]
         self.assertIsNotNone(next(n['run_id'] for n in self.graphs.read(rows['WF1']['cascadeId'])['nodes'] if n['node_key']==parent_key))
         old_child=next(n for n in self.graphs.read(group)['nodes'] if n['node_key']==self.graph['definition']['workflowKeys'][self.ids['WF4']])
-        self.assertIsNotNone(old_child['run_id'])
+        self.assertIsNone(old_child['run_id'])
+        # WF4 belongs to both plans and waits for both sets of parents.
+        scheduled=rows['WF1']['cascadeId']
+        self.complete(scheduled,'WF1')
+        while worker.step():pass
+        self.complete(scheduled,'WF2');self.complete(scheduled,'WF3')
+        while worker.step():pass
+        child_key=old_child['node_key']
+        shared=[next(n for n in self.graphs.read(g)['nodes'] if n['node_key']==child_key) for g in [group,scheduled]]
+        self.assertIsNotNone(shared[0]['run_id'])
+        self.assertEqual(shared[0]['run_id'],shared[1]['run_id'])
         self.complete(group,'WF4')
         while worker.step():pass
-        parent_key=self.graph['definition']['workflowKeys'][self.ids['WF1']]
-        scheduled=self.graphs.read(rows['WF1']['cascadeId'])
-        self.assertIsNotNone(next(n['run_id'] for n in scheduled['nodes'] if n['node_key']==parent_key))
+        self.assertTrue(all(self.graphs.read(g)['cascade']['state']=='SUCCESS' for g in [group,scheduled]))
 
     def test_cancelling_an_unadmitted_group_wakes_a_queued_ancestor_without_a_native_outcome(self):
         older=self.start('WF2',include_children=False)
+        # A previous revision keeps a separate reservation. Compatible Planned
+        # WF2 occurrences would share and let their required WF1 advance.
+        self.config.workflow(self.ids['WF2'],dict(revision=1,description='Separate snapshot'),'EDITOR')
         # Model an admission retry that is waiting for its backoff deadline.
         with self.store.connect() as conn:conn.execute("UPDATE kumo_task_engine.dependency_work SET next_check_at=clock_timestamp()+interval '1 minute' WHERE cascade_id=%s",(older,))
         self.schedule('WF1');Scheduler(self.store).step();worker=DependencyWorker(self.store);worker.step()
