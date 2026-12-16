@@ -1,0 +1,63 @@
+{
+  "environment": "TST",
+  "service": "KUMO_TST.MONITOR_APP.KUMO_MONITOR_SERVICE",
+  "sourceCommit": "ea9d74cc0edbbbb3177442f44c56da497dde78ac",
+  "version": "build-280-1-ea9d74cc0edb",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-280-1-ea9d74cc0edb",
+  "digest": "sha256:8ce5c2f224e88aaaf10a8fb249042fb68a75b13baf216933359d7231de7b8682",
+  "previousImage": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-277-1-3029193fd6b7",
+  "promoteQueryId": "01c91acf-020c-46e7-0004-a4f20917f78e",
+  "deployedAt": "2026-12-16T08:15:22.282236+00:00",
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/38",
+  "imageBuild": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/49750621658",
+  "continuousIntegration": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/49749243422",
+  "migrationRequired": false,
+  "serviceConfigurationPreserved": true,
+  "postgresServicePreserved": true,
+  "testing": {
+    "backend": 756,
+    "expectedFailures": 2,
+    "frontendUnit": 76,
+    "browser": 219,
+    "localDependencyBrowser": 84
+  },
+  "devRelease": "review/dev-dependency-fixes-deployment-20261216.json",
+  "verifiedAt": "2026-12-16T08:18:42.444905+00:00",
+  "verification": {
+    "ok": true,
+    "image": "build-280-1-ea9d74cc0edb",
+    "buildSha": "ea9d74cc0edbbbb3177442f44c56da497dde78ac",
+    "readiness": {
+      "configuration": true,
+      "database": true,
+      "scheduler": true,
+      "schema": true,
+      "worker": true
+    },
+    "frontendBundle": true,
+    "freshnessStyling": true,
+    "contextMenuStatusRefresh": true
+  },
+  "runtimeStatus": {
+    "status": "RUNNING",
+    "upgrading": "false",
+    "containers": [
+      {
+        "container_name": "monitor",
+        "status": "READY",
+        "image_name": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-280-1-ea9d74cc0edb",
+        "image_digest": "sha256:8ce5c2f224e88aaaf10a8fb249042fb68a75b13baf216933359d7231de7b8682",
+        "restart_count": 0
+      }
+    ]
+  },
+  "endpoints": [
+    {
+      "name": "kumo-monitor-tst-ui",
+      "port": 5000,
+      "is_public": "true",
+      "ingress_url": "aoztue-vymkbmw-ov24823.snowflakecomputing.app"
+    }
+  ],
+  "smokeServiceRemoved": true
+}
