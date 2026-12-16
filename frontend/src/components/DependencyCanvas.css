@@ -44,8 +44,8 @@
 .dependency-workflow-symbol { display: block; width: 42px; height: 42px; object-fit: contain; }
 .dependency-workflow-symbol svg { display: block; width: 100%; height: 100%; }
 .dependency-workflow-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; overflow: hidden; margin-top: 15px; color: #355f52; font-size: 14px; font-weight: 500; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
-.dependency-run-indicator { position: absolute; right: -10px; bottom: -10px; display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid #edf4f0; border-radius: 50%; color: #fff; pointer-events: none; }
-.dependency-run-indicator svg { width: 17px; height: 17px; }
+.dependency-run-indicator { position: absolute; right: -12px; bottom: -12px; display: grid; place-items: center; width: 36px; height: 36px; border: 3px solid #edf4f0; border-radius: 50%; color: #fff; pointer-events: none; }
+.dependency-run-indicator svg { width: 26px; height: 26px; }
 .dependency-run-indicator.is-success { background: #67b99b; }
 .dependency-run-indicator.is-failed { background: #cc5362; }
 .dependency-run-indicator.is-running { background: #4a9b91; }
