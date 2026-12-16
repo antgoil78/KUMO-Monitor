@@ -108,6 +108,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const [nodes, setNodes, onNodesChange] = useNodesState([...savedNotes, ...layout.map(node => ({ ...node, position: savedPositions.get(node.id) || node.position }))])
   const instance = useRef(null)
   const canvas = useRef(null)
+  const rightPress = useRef(null)
   const firstLayout = useRef(true)
   const [layoutEpoch, setLayoutEpoch] = useState(0)
   const imported = useRef(importLocal && (savedPositions.size > 0 || savedNotes.length > 0))
@@ -180,6 +181,17 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     return () => document.removeEventListener('pointerdown', outside)
   }, [searchOpen])
   useEffect(() => { if (disabled) { setSearchOpen(false); setViewMenu(null) } }, [disabled])
+  useEffect(() => {
+    const clear = () => { rightPress.current = null }
+    window.addEventListener('pointerup', clear)
+    window.addEventListener('pointercancel', clear)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('pointerup', clear)
+      window.removeEventListener('pointercancel', clear)
+      window.removeEventListener('blur', clear)
+    }
+  }, [])
   useEffect(() => {
     if (!panningNoteId) return
     const finish = () => setPanningNoteId(null)
@@ -416,10 +428,32 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     </div>, document.body)}
     <div ref={canvas} id="dependency-active-view" role="tabpanel" aria-labelledby={viewId ? `dependency-tab-${viewId}` : undefined} className="workflow-flow-canvas dependency-canvas" aria-label="Editable workflow dependencies"
       onPointerDownCapture={event => {
+        if (event.button === 2) {
+          rightPress.current = null
+          const node = event.target.closest('.react-flow__node')
+          if (event.target.closest('.react-flow__pane') && (!node || node.classList.contains('react-flow__node-note')) &&
+              !event.target.closest('.react-flow__edge, .react-flow__handle')) {
+            rightPress.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, nodeId: node?.dataset.id }
+          }
+        }
         if (![0, 2].includes(event.button)) return
         const note = event.target.closest('.react-flow__node-note')
         if (!note || (event.button === 0 && event.target.closest('.dependency-note-heading, .react-flow__resize-control'))) return
         setPanningNoteId(note.dataset.id); setViewMenu(null)
+      }}
+      onPointerMoveCapture={event => {
+        const press = rightPress.current
+        if (press?.pointerId === event.pointerId) press.distance = Math.max(press.distance, Math.hypot(event.clientX - press.x, event.clientY - press.y))
+      }}
+      onPointerUpCapture={event => {
+        const press = rightPress.current
+        rightPress.current = null
+        if (event.button !== 2 || press?.pointerId !== event.pointerId ||
+            Math.max(press.distance, Math.hypot(event.clientX - press.x, event.clientY - press.y)) > 5) return
+        // React Flow suppresses its pane menu after any pointer movement.
+        // Wait for its pan gesture to finish, then allow normal click jitter.
+        const node = press.nodeId ? instance.current?.getNode(press.nodeId) : null
+        requestAnimationFrame(() => { if (canvas.current) openViewOptions(event, node) })
       }}>
       <div className="dependency-canvas-notices">
         {feedback}
@@ -431,9 +465,6 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onNodeContextMenu={(event, node) => {
           if (node.type === 'note') { event.preventDefault(); return }
           openViewOptions(event, node)
-        }} onPaneContextMenu={event => {
-          const node = event.target.closest?.('.react-flow__node')
-          openViewOptions(event, node ? instance.current?.getNode(node.dataset.id) : null)
         }}
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}

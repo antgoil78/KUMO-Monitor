@@ -718,6 +718,44 @@ test('focused visibility follows draft connection changes without moving or zoom
   expect(state.errors).toEqual([])
 })
 
+for (const source of ['POSTGRES', 'SNOWFLAKE']) {
+  test(`background right-click tolerates small pointer movement in ${source}`, async ({ page }) => {
+    const state = await setup(page, source)
+    const pane = await page.locator('.dependency-canvas .react-flow__pane').boundingBox()
+    await page.mouse.move(pane.x + 30, pane.y + 30)
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(pane.x + 32, pane.y + 31, { steps: 2 })
+    await page.mouse.up({ button: 'right' })
+    const menu = page.getByRole('group', { name: 'Actions for canvas', exact: true })
+    await expect(menu).toBeVisible()
+    await menu.getByRole('button', { name: 'Add Note', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Add Note', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    expect(state.errors).toEqual([])
+  })
+}
+
+test('right-dragging the background pans without opening a popup and the next right-click works', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  const pane = await page.locator('.dependency-canvas .react-flow__pane').boundingBox()
+  const before = await canvasState(page)
+  const menu = page.getByRole('group', { name: 'Actions for canvas', exact: true })
+  for (const returnToStart of [false, true]) {
+    await page.mouse.move(pane.x + 30, pane.y + 30)
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(pane.x + 100, pane.y + 60, { steps: 6 })
+    if (returnToStart) await page.mouse.move(pane.x + 30, pane.y + 30, { steps: 6 })
+    await page.mouse.up({ button: 'right' })
+    await expect(menu).toHaveCount(0)
+  }
+  const after = await canvasState(page)
+  expect(after.viewport).not.toEqual(before.viewport)
+  expect(after.positions).toEqual(before.positions)
+  await canvasMenu(page)
+  await expect(menu).toBeVisible()
+  expect(state.errors).toEqual([])
+})
+
 test('Actions popup stays inside the viewport and dismisses without changing the graph', async ({ page }) => {
   const state = await setup(page)
   const before = await canvasState(page)
