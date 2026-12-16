@@ -357,6 +357,9 @@ class PostgresMonitorTests(unittest.TestCase):
 
     def test_cancelling_an_unadmitted_group_wakes_a_queued_ancestor_without_a_native_outcome(self):
         older=self.start('WF2',include_children=False)
+        # A previous revision keeps a separate reservation. Compatible Planned
+        # WF2 occurrences would share and let their required WF1 advance.
+        self.config.workflow(self.ids['WF2'],dict(revision=1,description='Separate snapshot'),'EDITOR')
         # Model an admission retry that is waiting for its backoff deadline.
         with self.store.connect() as conn:conn.execute("UPDATE kumo_task_engine.dependency_work SET next_check_at=clock_timestamp()+interval '1 minute' WHERE cascade_id=%s",(older,))
         self.schedule('WF1');Scheduler(self.store).step();worker=DependencyWorker(self.store);worker.step()
