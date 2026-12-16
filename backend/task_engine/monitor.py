@@ -101,7 +101,7 @@ class Monitor:
         if filters.get('search'):
             clauses.append("(snapshot_node.value->>'name' ILIKE %s OR c.requested_by ILIKE %s OR n.id::text ILIKE %s OR EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot_node.value->'plan'->'jobs') j WHERE j->>'name' ILIKE %s))")
             params.extend(['%'+filters['search']+'%']*4)
-        sql=f'''SELECT n.*,c.snapshot,c.graph_revision,c.request_id,c.requested_by,c.created_at AS requested_at,
+        sql=f'''SELECT n.*,c.plan_number,c.snapshot,c.graph_revision,c.request_id,c.requested_by,c.created_at AS requested_at,
             c.ended_at AS cascade_ended_at,c.state AS cascade_state,c.cancel_requested,r.state AS actual_state,r.started_at,r.ended_at,
             work.state AS dispatch_state,work.attempts AS dispatch_attempts,work.error AS dispatch_error,
             g.source,CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements(n.blockers) b
@@ -200,7 +200,7 @@ class Monitor:
                 recovery_message=detail+'; automatic recovery scheduled'
             else:recovery_message='Task recovery paused: '+'; '.join(dict.fromkeys(a['error'] or 'Native outcome needs review' for a in unknown))
             message='; '.join(filter(None,[message,recovery_message]))
-        root=dict(runId=root_id,executionId=root_id,actualRunId=str(row['run_id']) if row['run_id'] else None,
+        root=dict(runId=root_id,executionId=root_id,planNumber=row['plan_number'],actualRunId=str(row['run_id']) if row['run_id'] else None,
             workflowId=row['workflow_id'],workflowName=definition['name'],workflowGroup=definition.get('group',''),
             status=status,start=row['started_at'],end=row['ended_at'] or (row['cascade_ended_at'] if status in TERMINAL|{'BLOCKED'} else None),requestedAt=row['requested_at'],
             requestedBy=row['requested_by'],requestId=row['request_id'],mode=row['snapshot'].get('executionKind','WORKFLOW'),triggerSource='SCHEDULED' if row['scheduled'] else row['snapshot'].get('trigger','POSTGRES'),source='POSTGRES',message=message,

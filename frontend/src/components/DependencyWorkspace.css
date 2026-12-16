@@ -72,6 +72,9 @@
 .dependency-plan-details { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
 .dependency-plan-details .execution-plan-details { min-width: 0; }
 .dependency-plan-details h2 { margin: 0 0 8px; font-size: 14px; }
+.dependency-history-toggle { margin-bottom: 12px; }
+.dependency-plan-details .dm-history-table small { color: #647d70; }
+.dependency-plan-details .dm-history-filters :is(input, select) { border-color: #b6d2c7; background: #fff; color: #34594c; }
 .dependency-plan-details .dm-dialog-header { flex-wrap: wrap; margin-bottom: 10px; }
 .dependency-plan-details .dm-live, .dependency-plan-details :is(.dm-plan-id, .dm-help, .dm-plan-header p, .form-help, .run-plan-condition, .run-plan-parents small, .run-plan-jobs, .run-plan-omitted) { color: #647d70; }
 .dependency-plan-details .dm-live input { accent-color: #4e967e; }

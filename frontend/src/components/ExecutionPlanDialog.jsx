@@ -90,11 +90,11 @@ export function ExecutionPlanDetails({ planId, initialTab = 'plan', onClose }) {
         </div>
       </div>
       <div className="dm-dialog-body">
-        <p className="dm-plan-id">Plan {planId}</p>
+        <p className="dm-plan-id" title={planId}>Plan {plan?.planNumber ?? planId}</p>
         {detail.error && <div className="alert error" role="alert">{detail.error}</div>}
         {detail.loading && <LoadingState>Loading execution plan…</LoadingState>}
         {plan && <>
-          <div className="dm-plan-header"><div><h2>{plan.name} <StatusBadge status={plan.status} /></h2><p title={plan.id}>Plan {plan.id.slice(0, 8)} · Configuration revision {plan.configurationRevision} · {plan.trigger}</p><p>Requested {date(plan.requestedAt)} · {plan.requestedBy}{plan.endedAt && ` · Completed ${date(plan.endedAt)}`}</p></div><span className="dm-live-label">{live && plan.active ? 'Live · refreshes every 2 seconds' : 'Saved execution'}</span></div>
+          <div className="dm-plan-header"><div><h2>{plan.name} <StatusBadge status={plan.status} /></h2><p title={plan.id}>Plan {plan.planNumber ?? plan.id.slice(0, 8)} · Configuration revision {plan.configurationRevision} · {plan.trigger}</p><p>Requested {date(plan.requestedAt)} · {plan.requestedBy}{plan.endedAt && ` · Completed ${date(plan.endedAt)}`}</p></div><span className="dm-live-label">{live && plan.active ? 'Live · refreshes every 2 seconds' : 'Saved execution'}</span></div>
           {plan.manualEntryParentsBypassed && <p className="dm-notice">Manual entry: parent rules for the starting workflow were bypassed. Downstream dependency and overlap checks still apply.</p>}
           {plan.retryOf && <p className="dm-notice">Recovery of plan {plan.retryOf.cascadeId.slice(0, 8)}. Previously completed work is retained in its original plan.</p>}
           {plan.jobRecovery && <p className="dm-notice">Job recovery: {plan.jobRecovery.retainedCount} successful jobs retained from their original executions. {plan.jobRecovery.executeCount} jobs selected for execution.</p>}

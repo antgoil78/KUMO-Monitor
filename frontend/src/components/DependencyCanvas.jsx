@@ -327,6 +327,9 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onKeyDownCapture: event => { if (!reference && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) onInspect?.(node.id) } },
       data: { label: workflow.name, description: definition?.WORKFLOW_GROUP || 'Dependency configuration', tone: 'neutral',
         technologies: technologies.get(node.id) || [], status: dependencyWorkflowStatus(liveRows?.get(node.id)), enabled: definition?.IS_ENABLED ?? liveRows?.get(node.id)?.IS_ENABLED,
+        plans: [...new Map((liveRows?.get(node.id)?.requests || []).filter(plan => plan.cascadeId && plan.planNumber != null)
+          .map(plan => [plan.cascadeId, plan])).values()].sort((a, b) => a.planNumber - b.planNumber),
+        onOpenPlan: reference ? undefined : planId => onInspect?.(node.id, planId),
         dependencyEditor: true, parentCount: rules.filter(row => row.workflowId === node.id).length,
         jobCount: rows.filter(row => row.jobId && row.workflowId === node.id).length,
         inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: !reference && Boolean(node.selected), reference, disabled: disabled || reference } }

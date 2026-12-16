@@ -1757,8 +1757,12 @@ async function executionPlansFixture(page, source = 'POSTGRES') {
     if (path.endsWith('/plans')) {
       if (state.rejectPlans) return route.fulfill({ status: 503, json: { error: 'Plans unavailable' } })
       const workflowId = url.searchParams.get('workflowId'), status = url.searchParams.get('status')
-      let plans = state.plans.filter(plan => plan.members.includes(workflowId) && (!status || (status === 'ACTIVE' ? plan.active : plan.status === status)))
-      return route.fulfill({ json: { ok: true, source, plans: plans.slice(0, Number(url.searchParams.get('limit') || 20)), nextCursor: null } })
+      const search = url.searchParams.get('search')?.toLowerCase()
+      let plans = state.plans.filter(plan => (!workflowId || plan.members.includes(workflowId)) && (!status || (status === 'ACTIVE' ? plan.active : plan.status === status))
+        && (!search || String(plan.planNumber) === search || plan.name.toLowerCase().includes(search)))
+      const before = url.searchParams.get('before'), limit = Number(url.searchParams.get('limit') || 20)
+      if (before) plans = plans.slice(plans.findIndex(plan => plan.id === before) + 1)
+      return route.fulfill({ json: { ok: true, source, plans: plans.slice(0, limit), nextCursor: plans.length > limit ? plans[limit - 1].id : null } })
     }
     const id = path.split('/')[5]
     if (state.planGates[id]) await state.planGates[id]
@@ -1927,7 +1931,7 @@ async function activeTaskPlansFixture(page) {
 
 test('Tasks shows one job row per active execution plan with independent statuses and removes finished plans', async ({ page }) => {
   const { state, requests, inspector } = await activeTaskPlansFixture(page)
-  await expect(inspector.getByRole('columnheader', { name: 'Execution plan ID', exact: true })).toBeVisible()
+  await expect(inspector.getByRole('columnheader', { name: 'Execution plan', exact: true })).toBeVisible()
   const first = inspector.locator(`.dependency-task-list tr[data-plan-id="${executionPlanId}"]`)
   const second = inspector.locator(`.dependency-task-list tr[data-plan-id="${completedPlanId}"]`)
   await expect(first).toContainText('Assigned job')
@@ -2108,5 +2112,104 @@ test('dependency execution log handles missing history and retries unavailable l
   await inspector.getByRole('button', { name: 'Refresh log', exact: true }).click()
   await expect(inspector.getByRole('alert')).toContainText('Event log is unavailable: Snowflake connection is unavailable')
   await expect(inspector).toContainText('No rows found for this run.')
+  expect(state.errors).toEqual([])
+})
+
+async function numberedPlansFixture(page) {
+  const state = await executionPlansFixture(page)
+  state.plans[0].planNumber = 2
+  state.plans[1].planNumber = 1
+  state.plans[2].planNumber = 3
+  state.plans[1].active = true
+  state.plans[1].status = 'QUEUED'
+  const request = plan => ({ cascadeId: plan.id, planNumber: plan.planNumber, planStatus: plan.status,
+    status: 'WAITING', runId: 'run-' + plan.id, jobs: [] })
+  state.monitorRows = [
+    { WORKFLOW_ID: 'a', requests: [request(state.plans[0])] },
+    { WORKFLOW_ID: 'child', requests: [request(state.plans[0]), request(state.plans[1])] }
+  ]
+  await page.clock.runFor(2100)
+  await expect(node(page, 'child').getByRole('button', { name: 'Open plan 1 for Child', exact: true })).toBeVisible()
+  return state
+}
+
+test('numbered workflow circles open exact plans with stable numbers across workflows and refreshes', async ({ page }) => {
+  const state = await numberedPlansFixture(page)
+  const child = node(page, 'child'), parent = node(page, 'a')
+  await expect(child.locator('.dependency-plan-number')).toHaveText(['1', '2'])
+  await expect(child.locator('.dependency-plan-number').first()).toHaveCSS('border-radius', '50%')
+  await expect(parent.locator('.dependency-plan-number')).toHaveText(['2'])
+  const before = await position(child)
+  await child.getByRole('button', { name: 'Open plan 1 for Child', exact: true }).click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 1')
+  await expect(inspector.locator('.run-plan')).toContainText('Original Child name')
+  expect(await position(child)).toEqual(before)
+  await child.getByRole('button', { name: 'Open plan 2 for Child', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 2')
+  await expect(inspector.locator('.run-plan')).toContainText('Parent A snapshot')
+  await page.clock.runFor(6500)
+  await expect(child.locator('.dependency-plan-number')).toHaveText(['1', '2'])
+  await inspector.getByRole('tab', { name: 'Tasks', exact: true }).click()
+  await child.getByRole('button', { name: 'Open plan 2 for Child', exact: true }).click()
+  await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
+  expect(state.planWrites).toEqual([])
+  expect(state.layoutSubmissions).toEqual([])
+  expect(state.errors).toEqual([])
+  await page.screenshot({ path: test.info().outputPath('numbered-workflow-plans.png'), fullPage: true })
+})
+
+test('completed plans leave the workflow circles but remain accessible with recorded decisions in plan history', async ({ page }) => {
+  const state = await numberedPlansFixture(page)
+  await node(page, 'child').getByRole('button', { name: 'Open plan 1 for Child', exact: true }).click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  state.plans[1].active = false; state.plans[1].status = 'SUCCESS'
+  state.monitorRows[1].requests = state.monitorRows[1].requests.filter(plan => plan.planNumber !== 1)
+  await page.clock.runFor(2500)
+  await expect(node(page, 'child').locator('.dependency-plan-number')).toHaveText(['2'])
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 1')
+  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
+  const history = inspector.getByRole('region', { name: 'Plan history', exact: true })
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toBeVisible()
+  await history.getByRole('button', { name: 'Decision history for plan 1', exact: true }).click()
+  await expect(inspector.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(inspector.locator('.dm-decision-table')).toContainText('Parent result is too old')
+  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
+  await history.getByRole('combobox', { name: 'Plan status', exact: true }).selectOption('ACTIVE')
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toHaveCount(0)
+  await expect(history.getByRole('button', { name: 'Open plan 2', exact: true })).toBeVisible()
+  await history.getByRole('combobox', { name: 'Plan status', exact: true }).selectOption('')
+  await history.getByRole('searchbox', { name: 'Search plans', exact: true }).fill('1')
+  await history.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toBeVisible()
+  await expect(history.getByRole('button', { name: 'Open plan 2', exact: true })).toHaveCount(0)
+  expect(state.actions).toEqual([])
+  expect(state.planWrites).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('global plan history pages through saved plans and opens historical decisions after a page reload', async ({ page }) => {
+  const state = await numberedPlansFixture(page)
+  state.plans.push(...Array.from({ length: 22 }, (_, index) => ({ ...state.plans[1], id: 'older-' + index,
+    planNumber: 20 + index, name: 'Historical plan ' + index, status: 'SUCCESS', active: false })))
+  await page.getByRole('button', { name: 'Plan history', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'Plan history', exact: true })
+  await expect(history.getByRole('button', { name: 'Open plan 3', exact: true })).toBeVisible()
+  await expect(history.getByRole('button', { name: 'Open plan 41', exact: true })).toHaveCount(0)
+  await history.getByRole('button', { name: 'Older plans', exact: true }).click()
+  await expect(history.getByRole('button', { name: 'Open plan 41', exact: true })).toBeVisible()
+  await history.getByRole('button', { name: 'Decision history for plan 41', exact: true }).click()
+  await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
+  await expect(history.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(history.locator('.dm-decision-table')).toContainText('Parent result is too old')
+  await history.getByRole('button', { name: 'Close plan history', exact: true }).click()
+  await page.reload()
+  await page.getByRole('button', { name: 'Plan history', exact: true }).click()
+  await history.getByRole('button', { name: 'Older plans', exact: true }).click()
+  await history.getByRole('button', { name: 'Open plan 41', exact: true }).click()
+  await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
+  expect(state.planWrites).toEqual([])
   expect(state.errors).toEqual([])
 })

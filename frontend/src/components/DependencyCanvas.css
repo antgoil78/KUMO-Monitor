@@ -12,7 +12,12 @@
 .dependency-toolbar-actions .button { flex-shrink: 0; padding: 8px 12px; font-size: 12px; white-space: nowrap; }
 .dependency-toolbar-actions .od-refresh { padding: 6px 10px; font-size: 17px; }
 .dependency-canvas-editor .dependency-canvas { position: relative; flex: 1; height: auto; min-height: 0; border-color: #b6d2c7; background: #edf4f0; }
-.dependency-workflow { display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; color: #41665c; cursor: grab; }
+.dependency-workflow { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; color: #41665c; cursor: grab; }
+.dependency-plan-numbers { position: absolute; bottom: calc(100% + 9px); display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 100%; max-height: 100px; overflow-y: auto; padding: 3px; cursor: default; }
+.dependency-plan-number { display: grid; place-items: center; flex: 0 0 var(--plan-size); width: var(--plan-size); height: var(--plan-size); padding: 0; border: 2px solid #4e967e; border-radius: 50%; background: #fff; color: #285447; font: 600 12px/1 ui-sans-serif, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dependency-plan-number:hover { background: #dbede4; }
+.dependency-plan-number:focus-visible { outline: 3px solid #285447; outline-offset: 2px; }
+.corona-preview .dependency-canvas .dependency-plan-number { border-radius: 50% !important; }
 .dependency-canvas .dependency-workflow-tile { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border: 2px solid #78bca6; border-radius: 12px; background: #fff; color: #67817a; box-shadow: 0 2px 5px #436e5e0a; }
 .dependency-canvas .dependency-workflow-tile.is-mixed { width: 144px; }
 .dependency-workflow:hover .dependency-workflow-tile { border-color: #419a7c; }

@@ -250,6 +250,16 @@ participation; the shared run continues while another plan still needs it.
 Migration `012_shared_planned_runs.sql` retains existing plans and history;
 the dispatcher also coalesces compatible Planned entries accepted before upgrade.
 
+Each accepted plan has a stable number, shared by every workflow in that plan.
+Dependencies shows active plan numbers as circles above each workflow. Click a
+number to open that exact saved plan in the bottom panel. **Plan history** on
+the Dependencies toolbar lists all saved plans; the same control in a workflow's
+Execution plans tab filters history to that workflow. Search by plan number,
+workflow or user, filter by status, and page back to completed plans. Each entry
+opens its saved plan or **Decision history**, even after the plan has finished
+or the page has been reloaded. Migration `013_plan_numbers.sql` numbers existing
+plans in creation order and retains their snapshots and recorded decisions.
+
 The DEV catalog schedule migration registers every saved cron/timezone as a
 paused backend schedule, including intent for disabled workflows. It preserves
 existing PostgreSQL schedule edits, configuration revisions and execution history.
