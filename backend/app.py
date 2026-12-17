@@ -1755,8 +1755,9 @@ def orchestration_configuration_layout():
     if config.USE_MOCK or not sf.is_configured():
         return _json_error('Connect to Snowflake to save the shared layout.', 503)
     try:
+        actor = _actor_context().get('userName') if request.method == 'PUT' else None
         with sf.connection_scope(force_service=True):
-            result = dependency_layout.read_snowflake() if request.method == 'GET' else dependency_layout.save_snowflake(request.get_json(silent=True))
+            result = dependency_layout.read_snowflake() if request.method == 'GET' else dependency_layout.save_snowflake(request.get_json(silent=True), actor)
         return jsonify(result)
     except dependency_layout.LayoutConflict as exc:
         return _json_error(exc, 409)

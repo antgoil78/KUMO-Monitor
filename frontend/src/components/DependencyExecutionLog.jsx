@@ -1,3 +1,4 @@
+import ErrorNotice from './ErrorNotice.jsx'
 import { useCallback, useState } from 'react'
 import { api } from '../api.js'
 import { LogTable, ValueViewer } from '../pages/ExecutionLog.jsx'
@@ -37,7 +38,7 @@ function TaskLog({ workflowId, source, task }) {
       {data?.runId && <span>Run ID <code>{data.runId}</code></span>}
       <button type="button" className="button" disabled={log.loading} onClick={log.refresh}>Refresh log</button>
     </div>
-    {log.error && <div className="alert error" role="alert">{log.error}</div>}
+    <ErrorNotice message={log.error}></ErrorNotice>
     {log.loading && !data && <LoadingState>Loading execution log…</LoadingState>}
     {data && (!data.runId ? <p className="dependency-detail-empty">{hasRequest ? 'No execution has started for this task yet.' : 'No execution log for this job yet.'}</p>
       : isDbt ? <>

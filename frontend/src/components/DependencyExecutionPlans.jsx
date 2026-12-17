@@ -1,3 +1,4 @@
+import ErrorNotice from './ErrorNotice.jsx'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import LoadingState from './LoadingState.jsx'
@@ -22,7 +23,7 @@ export default function DependencyExecutionPlans({ workflowId, source, initialPl
         <button type="button" className="button dependency-history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? 'Latest plans' : 'Plan history'}</button>
       </div>
       {historyOpen ? <PlanHistory workflowId={workflowId} selectedId={selectedId} onSelect={(id, tab) => { setSelectedId(id); setInitialTab(tab) }} /> : <>
-        {latest.error && <div className="alert error" role="alert">{latest.error} <button type="button" className="button" onClick={latest.refresh}>Retry loading plans</button></div>}
+        <ErrorNotice message={latest.error}><button type="button" className="button" onClick={latest.refresh}>Retry loading plans</button></ErrorNotice>
         {latest.loading && <LoadingState>Loading execution plans…</LoadingState>}
         {latest.data && <table className="dependency-recent-plans"><thead><tr><th>Plan</th><th>Requested · Stockholm</th><th>Completed · Stockholm</th><th>Outcome</th></tr></thead><tbody>
           {latest.data.plans.map(plan => <tr key={plan.id} className={selectedId === plan.id ? 'is-selected' : ''} onClick={() => { setSelectedId(plan.id); setInitialTab('plan') }}>

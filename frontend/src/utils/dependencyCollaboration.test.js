@@ -196,3 +196,27 @@ test('notes save on an empty canvas without trying to save an empty workflow cat
   assert.equal(editor.snapshot().error, '')
   assert.deepEqual(server.writes, ['layout'])
 })
+
+
+test('layout conflicts and undo conflicts identify the last shared editor', async () => {
+  const { editor, server, move, remoteMove } = fixture()
+  await editor.refresh(); move('a', 10); remoteMove('a', 20); server.visual.updated_by = 'Bob'
+  await editor.flush()
+  assert.deepEqual(editor.snapshot().conflictUsers, ['Bob'])
+  editor.resolve(false)
+  assert.deepEqual(editor.snapshot().conflictUsers, [])
+  move('a', 30); await editor.flush(); remoteMove('a', 40); server.visual.updated_by = 'Alice'
+  await editor.refresh(); editor.undo()
+  assert.deepEqual(editor.snapshot().conflictUsers, ['Alice'])
+})
+
+test('rule conflicts use the graph revision author and never borrow the layout author', async () => {
+  const { editor, server } = fixture()
+  await editor.refresh()
+  editor.setRows(rows => rows.map(item => item.id === 'c' ? { ...item, parentId: 'a', trigger: 'DEP' } : item))
+  server.catalog.rows[2].parentId = 'b'; server.catalog.revision++
+  server.catalog.revisions = [{ revision: 2, changed_by: 'Charlie' }]
+  server.visual.updated_by = 'Bob'
+  await editor.flush()
+  assert.deepEqual(editor.snapshot().conflictUsers, ['Charlie'])
+})

@@ -88,7 +88,7 @@ function readPositions(storageKey) {
   } catch { return new Map() }
 }
 
-export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, workflowActions, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, feedback, onAdd, onEdit,
+export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, liveRows, workflowActions, disabled: externalDisabled, storageKey, initialLayout, importLocal, onLayoutChange, initialQuery = '', historyAction, actions, onNotice: setNotice, onAdd, onEdit,
   viewTabs, viewId, workflowIds, membershipVersion, onAddWorkflow, onRemoveWorkflow, onInspect, onWorkflowMenuOpen, initialViewport, onViewportChange }, ref) {
   const [savedPositions] = useState(() => importLocal ? readPositions(storageKey) : new Map(Object.entries(initialLayout.positions)))
   const [savedNotes] = useState(() => importLocal ? readNotes(`${storageKey}:notes`) : initialLayout.notes.map(noteNode))
@@ -101,7 +101,6 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const [panningNoteId, setPanningNoteId] = useState(null)
   const disabled = externalDisabled || Boolean(noteDialog)
   const [connectionSource, setConnectionSource] = useState(null)
-  const [notice, setNotice] = useState('')
   const [selectedPlan, setSelectedPlan] = useState(null)
   const [previewPlan, setPreviewPlan] = useState(null)
   const workflows = useMemo(() => rows.filter(row => !row.jobId && row.id === row.workflowId), [rows])
@@ -491,10 +490,6 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         const node = press.nodeId ? instance.current?.getNode(press.nodeId) : null
         requestAnimationFrame(() => { if (canvas.current) openViewOptions(event, node) })
       }}>
-      <div className="dependency-canvas-notices">
-        {feedback}
-        {notice && <div className="dependency-canvas-feedback" role="alert">{notice}</div>}
-      </div>
       <ReactFlow nodes={displayedNodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange} onInit={flow => { instance.current = flow }}
         onNodeClick={(event, node) => { if (node.type === 'workflow' && !event.target.closest('.react-flow__handle')) onInspect?.(node.id) }}
         onMoveEnd={onViewportChange} defaultViewport={initialViewport}
