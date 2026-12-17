@@ -116,7 +116,8 @@ export default function App() {
       if (!source) setRealtimeState('unavailable')
     }
     async function registerIdentity() {
-      if (cancelled || resolving || document.visibilityState === 'hidden') return
+      // Hidden tabs still bootstrap their user/configuration; only renewals pause.
+      if (cancelled || resolving || (document.visibilityState === 'hidden' && lastIdentity)) return
       resolving = true
       try {
         const sessionData = await api.session()
