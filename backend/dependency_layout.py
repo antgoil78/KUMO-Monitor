@@ -109,7 +109,7 @@ def read_snowflake():
     return dict(ok=True, **json.loads(row['PARAMETER_VALUE'])) if row else empty()
 
 
-def save_snowflake(body):
+def save_snowflake(body, actor=None):
     revision, layout = validate(body)
     sf.execute_service('BEGIN')
     try:
@@ -121,7 +121,9 @@ def save_snowflake(body):
             raise LayoutConflict(CONFLICT_MESSAGE)
         preserve_views(current['layout'], layout)
         result = dict(ok=True, revision=revision + 1, layout=layout)
-        params = dict(_parameters(), value=json.dumps(dict(revision=result['revision'], layout=layout)))
+        if actor:
+            result['updated_by'] = str(actor)[:256]
+        params = dict(_parameters(), value=json.dumps({key: value for key, value in result.items() if key != 'ok'}))
         if revision:
             sf.execute_service(f'''UPDATE {config.T_APPLICATION_PARAMETERS}
                 SET PARAMETER_VALUE=%(value)s, UPDATED_DTTM=SYSDATE(), UPDATED_BY=CURRENT_USER()

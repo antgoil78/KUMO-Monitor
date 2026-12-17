@@ -1,3 +1,4 @@
+import ErrorNotice from './components/ErrorNotice.jsx'
 import { useEffect, useState } from 'react'
 
 import Sidebar from './components/Sidebar.jsx'
@@ -63,6 +64,7 @@ export default function App() {
   const [pageContext, setPageContext] = useState({})
   const [topbarSession, setTopbarSession] = useState(null)
   const [identityReady, setIdentityReady] = useState(false)
+  const [identityError, setIdentityError] = useState('')
   const { health: buildInfo } = useBackendHealth()
   const [orchestrationSource, setOrchestrationSource] = useState(() => window.sessionStorage.getItem('kumoConfigurationSource'))
   useEffect(() => {
@@ -87,39 +89,68 @@ export default function App() {
   // Background tabs must release their stream: HTTP/1 browsers share a small
   // connection pool per origin, and idle streams can starve health/API requests.
   useEffect(() => {
-    let cancelled = false
-    let source = null
-    let sessionReady = false
+    let cancelled = false, source = null, sessionReady = false, resolving = false, retryTimer = null
+    let lastIdentity = ''
     setRealtimeState('connecting')
+    function retry() {
+      if (!cancelled && !retryTimer) retryTimer = window.setTimeout(() => { retryTimer = null; registerIdentity() }, 3000)
+    }
     function syncPresence() {
       if (cancelled) return
       if (document.visibilityState === 'hidden' || !sessionReady || !buildInfo) {
-        source?.close()
-        source = null
+        source?.close(); source = null
         setRealtimeState(document.visibilityState === 'hidden' ? 'paused' : 'connecting')
         return
       }
       if (source) return
-      const sourceChoice = postgresView ? 'POSTGRES' : 'SNOWFLAKE'
-      source = createKumoEventSource((event) => {
+      source = createKumoEventSource(event => {
+        if (cancelled) return
         if (event?.type === 'connected' || event?.type === 'heartbeat') setRealtimeState('connected')
         window.dispatchEvent(new CustomEvent('kumo:realtime', { detail: event }))
-      }, () => setRealtimeState('reconnecting'), { page, orchestrationSource: sourceChoice })
+      }, () => {
+        if (cancelled) return
+        // The server may have restarted and lost its client registration.
+        source?.close(); source = null; sessionReady = false
+        setRealtimeState('reconnecting'); retry()
+      }, { page, orchestrationSource: postgresView ? 'POSTGRES' : 'SNOWFLAKE' })
       if (!source) setRealtimeState('unavailable')
     }
-    document.addEventListener('visibilitychange', syncPresence)
-    // Register this browser's current Snowflake identity before opening the
-    // presence stream, so run requests cannot inherit an older client actor.
-    api.session().catch(() => null).then(sessionData => {
-      if (cancelled) return
-      if (sessionData) setTopbarSession(sessionData)
-      setIdentityReady(true)
-      sessionReady = true
-      syncPresence()
-    })
+    async function registerIdentity() {
+      // Hidden tabs still bootstrap their user/configuration; only renewals pause.
+      if (cancelled || resolving || (document.visibilityState === 'hidden' && lastIdentity)) return
+      resolving = true
+      try {
+        const sessionData = await api.session()
+        if (cancelled) return
+        const identity = `${sessionData.userName}:${sessionData.roleName}`
+        if (lastIdentity && lastIdentity !== identity) { source?.close(); source = null }
+        lastIdentity = identity; sessionReady = true
+        setTopbarSession(sessionData); setIdentityReady(true); setIdentityError('')
+        if (retryTimer) { window.clearTimeout(retryTimer); retryTimer = null }
+        syncPresence()
+      } catch (failure) {
+        if (cancelled) return
+        source?.close(); source = null; sessionReady = false
+        setIdentityError(`Could not resolve your Snowflake user: ${failure.message} Retrying automatically.`)
+        setRealtimeState('reconnecting'); retry()
+      } finally { resolving = false }
+    }
+    function visibility() {
+      if (document.visibilityState === 'hidden') syncPresence()
+      else registerIdentity()
+    }
+    document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('focus', registerIdentity)
+    window.addEventListener('kumo:retry-identity', registerIdentity)
+    // Renew both sides of the binding, including after server/token changes.
+    const renewal = window.setInterval(registerIdentity, 240000)
+    registerIdentity()
     return () => {
       cancelled = true
-      document.removeEventListener('visibilitychange', syncPresence)
+      window.clearInterval(renewal); window.clearTimeout(retryTimer)
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('focus', registerIdentity)
+      window.removeEventListener('kumo:retry-identity', registerIdentity)
       source?.close()
     }
   }, [page, orchestrationSource, pageContext.orchestration?.source, buildInfo])
@@ -173,6 +204,7 @@ export default function App() {
   }
 
   function logout() {
+    try { window.sessionStorage.removeItem('kumoRealtimeClientId') } catch { /* Logout still works if browser storage is unavailable. */ }
     window.location.assign('/sfc-endpoint/logout')
   }
 
@@ -215,6 +247,7 @@ export default function App() {
           </div>
         )}
         <RuntimeConfigContext.Provider value={buildInfo?.objectContext || null}>
+          <ErrorNotice message={identityError}><button className="button" type="button" onClick={() => window.dispatchEvent(new Event('kumo:retry-identity'))}>Retry user lookup</button></ErrorNotice>
           {identityReady
             ? <Page {...pageContext} onNavigate={navigate} buildInfo={buildInfo} realtimeState={realtimeState} />
             : <div className="loading-state">Resolving Snowflake user…</div>}

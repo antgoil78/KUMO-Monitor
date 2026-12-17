@@ -1,3 +1,4 @@
+import ErrorNotice from './ErrorNotice.jsx'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../api.js'
 import EditorDialog from './EditorDialog.jsx'
@@ -91,7 +92,7 @@ export function ExecutionPlanDetails({ planId, initialTab = 'plan', onClose }) {
       </div>
       <div className="dm-dialog-body">
         <p className="dm-plan-id" title={planId}>Plan {plan?.planNumber ?? planId}</p>
-        {detail.error && <div className="alert error" role="alert">{detail.error}</div>}
+        <ErrorNotice message={detail.error} />
         {detail.loading && <LoadingState>Loading execution plan…</LoadingState>}
         {plan && <>
           <div className="dm-plan-header"><div><h2>{plan.name} <StatusBadge status={plan.status} /></h2><p title={plan.id}>Plan {plan.planNumber ?? plan.id.slice(0, 8)} · Configuration revision {plan.configurationRevision} · {plan.trigger}</p><p>Requested {date(plan.requestedAt)} · {plan.requestedBy}{plan.endedAt && ` · Completed ${date(plan.endedAt)}`}</p></div><span className="dm-live-label">{live && plan.active ? 'Live · refreshes every 2 seconds' : 'Saved execution'}</span></div>
@@ -108,7 +109,7 @@ export function ExecutionPlanDetails({ planId, initialTab = 'plan', onClose }) {
           <section className="dm-decisions" aria-label="Decision history">
             <div className="dm-decision-toolbar"><h2>Decision history</h2><select className="status-select" aria-label="Filter decisions by workflow" value={workflow} onChange={event => { setWorkflow(event.target.value); setDecisionPage(0); setDecisionCursors(['']) }}><option value="">All workflows</option>{plan.nodes.map(node => <option key={node.key} value={node.key}>{node.name}</option>)}</select></div>
             <p className="dm-help">Newest first. Expand a decision for the recorded parent results, timestamp comparisons and overlap checks.{workflow && ' Plan-wide decisions are included.'}{decisionPage > 0 && ' Viewing an older page; select Latest decisions for live updates.'}</p>
-            {decisions.error && <div className="alert error" role="alert">{decisions.error}</div>}
+            <ErrorNotice message={decisions.error} />
             {decisions.loading && <LoadingState>Loading decisions…</LoadingState>}
             <div className="dm-overflow"><table className="dm-decision-table"><thead><tr><th>Time · Stockholm</th><th>Workflow</th><th>Decision</th><th>Reason and recorded checks</th></tr></thead><tbody>
               {decisions.data?.decisions.map(item => <tr key={item.id}><td>{date(item.decidedAt)}</td><th scope="row">{item.workflowName || 'Plan'}</th><td>{title(item.decision)}<small>{item.component}</small></td><td><DecisionDetails item={item} names={names} /></td></tr>)}

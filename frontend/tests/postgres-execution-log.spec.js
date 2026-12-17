@@ -13,7 +13,7 @@ async function setup(page, { status = 'SUCCESS', type = 'DBT', job = false, unav
     state.requests.push(path + url.search)
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, postgresEnginePrimary: true, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === prefix + '/monitor') {
       const run = { runId: 'node-id', status: state.status, start: stamp, jobs: [] }
       body = { ok: true, source: 'POSTGRES', runsEnabled: true, configurationRevision: 1, submissions: [], warnings: [], worker: { state: 'HEALTHY' },

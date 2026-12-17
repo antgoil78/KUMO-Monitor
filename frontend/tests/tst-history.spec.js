@@ -14,7 +14,7 @@ test('TST uses PostgreSQL by default and loads the Snowflake archive only on req
     requests.push(path)
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'TST', taskPrototypeEnabled: true, postgresEnginePrimary: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'TST tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TST_TESTER', displayName: 'TST tester' }
     if (path === '/api/orchestration/task-engine/monitor') body = { ok: true, rows: [], warnings: [], generatedAt: '2026-11-30T10:00:00Z' }
     if (path.endsWith('/history')) body = { ok: true, generatedAt: '2026-11-30T10:00:00Z', nextCursor: null,
       runs: [path.includes('/task-engine/') ? run('Current TST run', 'current') : run('Earlier TST run', 'earlier')] }

@@ -17,7 +17,7 @@ test('dashboard, relative run dates and manual dbt full refresh use the workflow
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/health') body = { ok: true, legacyEngineRetired: true, environment: 'DEV' }
     if (path === '/api/dashboard') body = { ok: true, monitor, health: { ok: true }, ping: { ok: true } }
     if (path === '/api/dashboard/lim-attention') body = { summary: {}, attention: [] }

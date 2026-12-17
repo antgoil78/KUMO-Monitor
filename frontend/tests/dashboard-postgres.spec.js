@@ -34,7 +34,7 @@ async function setup(page, { autoConnect = true } = {}) {
     state.paths.push(path)
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, postgresEnginePrimary: true, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/dashboard') {
       if (state.fail) return route.fulfill({ status: 503, json: { error: 'Offline' } })
       body = state.data

@@ -1,3 +1,4 @@
+import ErrorNotice from './ErrorNotice.jsx'
 import { useCallback, useState } from 'react'
 import { api } from '../api.js'
 import EditorDialog from './EditorDialog.jsx'
@@ -26,7 +27,7 @@ export default function PlanHistory({ workflowId, selectedId, onSelect, enabled 
       <button type="button" className="button" onClick={history.refresh}>Refresh history</button>
     </form>
     <p className="dm-help">Saved plans, newest first. Open a plan or its recorded decisions, including completed plans.</p>
-    {history.error && <div className="alert error" role="alert">{history.error} <button type="button" className="button" onClick={history.refresh}>Retry loading history</button></div>}
+    <ErrorNotice message={history.error}><button type="button" className="button" onClick={history.refresh}>Retry loading history</button></ErrorNotice>
     {history.loading && <LoadingState>Loading plan history…</LoadingState>}
     <div className="dm-overflow"><table className="dm-history-table"><thead><tr><th>Plan</th><th>Status</th><th>Requested · Stockholm</th><th>Decisions</th></tr></thead><tbody>
       {history.data?.plans.map(plan => <tr key={plan.id} className={selectedId === plan.id ? 'is-selected' : ''}>

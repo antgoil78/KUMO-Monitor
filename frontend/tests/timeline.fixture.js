@@ -30,7 +30,7 @@ export const test = base.extend({
       const req = route.request(), url = new URL(req.url()), path = url.pathname
       requests.push({ path, query: Object.fromEntries(url.searchParams), method: req.method() })
       let body = { ok: true }
-      if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+      if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
       if (path === '/api/health') body = { ok: true, legacyEngineRetired: true, environment: 'DEV' }
       if (path === '/api/orchestration/monitor') body = monitor
       if (path === '/api/orchestration/history') {

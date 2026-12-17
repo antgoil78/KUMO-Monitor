@@ -8,7 +8,7 @@ async function setup(page, { failCreate = false } = {}) {
     const req = route.request(), path = new URL(req.url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/orchestration/monitor') body = { ok: true, rows: [], submissions: [], runsEnabled: true }
     if (path === '/api/orchestration/task-engine') body = { ok: true, counts: {}, runs: [], cleanupRetrying: 0 }
     if (path.startsWith('/api/orchestration/task-engine/schedules')) {

@@ -16,7 +16,7 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
   pageStores.set(page, store)
   const state = { submissions: [], layoutSubmissions: [], errors: [], rejectSave: false, rejectLayoutSave: false,
     monitorRows: options.monitorRows || [], monitorRequests: 0, rejectMonitor: false, actions: [],
-    runsEnabled: options.runsEnabled, actionError: '', recoveryError: '', actionGate: null }
+    invalidLayoutReads: options.invalidLayoutReads || 0, runsEnabled: options.runsEnabled, actionError: '', recoveryError: '', actionGate: null }
   const postgres = source === 'POSTGRES'
   const path = postgres ? '/api/orchestration/task-engine/configuration' : '/api/orchestration/configuration'
   let configuration = { ok: true, source, rows: structuredClone(rows), workflows: options.workflows || [], jobs: options.jobs || [], revision: options.revision ?? 'r0', revisions: [{ revision: 1, changed_by: 'Tester', changed_at: '2026-12-08T10:00:00Z' }] }
@@ -26,7 +26,7 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
     const request = route.request(), pathname = new URL(request.url()).pathname
     let body = { ok: true }
     if (pathname === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true, taskPrototypeEnabled: postgres, postgresEnginePrimary: postgres }
-    if (pathname === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (pathname === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (pathname === (postgres ? '/api/orchestration/task-engine/monitor' : '/api/orchestration/monitor')) {
       state.monitorRequests++
       if (state.rejectMonitor) return route.fulfill({ status: 503, json: { error: 'Monitor unavailable' } })
@@ -64,13 +64,14 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
       body = configuration
     }
     if (pathname === `${path}/layout`) {
+      if (request.method() === 'GET' && state.invalidLayoutReads-- > 0) return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Temporary proxy error</html>' })
       body = store.layouts[source] || { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
       if (request.method() === 'PUT') {
         const draft = request.postDataJSON()
         if (state.rejectLayoutSave) return route.fulfill({ status: 503, json: { error: 'Layout unavailable' } })
         if (draft.revision !== body.revision) return route.fulfill({ status: 409, json: { error: 'The shared layout changed since loading. Discard your draft and refresh before saving again.' } })
         state.layoutSubmissions.push(draft)
-        body = store.layouts[source] = { ok: true, revision: body.revision + 1, layout: draft.layout }
+        body = store.layouts[source] = { ok: true, revision: body.revision + 1, layout: draft.layout, updated_by: options.actor || 'Tester' }
       }
     }
     await route.fulfill({ json: body })
@@ -911,11 +912,11 @@ test('duplicates and cycles are rejected; multiple parents and failed saves reta
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
   await connect(page, 'child', 'a')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.dependency-canvas-feedback')).toContainText('already exists')
+  await expect(page.locator('.dependency-canvas-feedback').filter({ hasText: 'already exists' })).toBeVisible()
   await page.getByRole('button', { name: 'Fit View', exact: true }).click()
   await connect(page, 'a', 'child')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.dependency-canvas-feedback')).toContainText('cycle')
+  await expect(page.locator('.dependency-canvas-feedback').filter({ hasText: 'cycle' })).toBeVisible()
   await connect(page, 'child', 'b')
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('.od-parent-summary')).toContainText('Parent A')
@@ -923,7 +924,7 @@ test('duplicates and cycles are rejected; multiple parents and failed saves reta
   await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
   await expect(page.locator('.react-flow__edge')).toHaveCount(2)
   state.rejectSave = true
-  await expect(page.getByRole('alert')).toContainText('Configuration unavailable')
+  await expect(page.getByRole('alert').filter({ hasText: 'Configuration unavailable' })).toBeVisible()
   await expect(page.locator('.react-flow__edge')).toHaveCount(2)
   state.rejectSave = false
   await saveChanges(page)
@@ -1302,7 +1303,8 @@ test('direct action conflicts retain the graph and recovery errors never start a
   await expect(page.getByRole('alert')).toContainText('Workflow is already running.')
   state.actionError = ''; state.recoveryError = 'The recovery plan or configuration changed.'
   await (await workflowMenu(page)).getByRole('button', { name: 'Recover this workflow', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('The recovery plan or configuration changed.')
+  await expect(page.getByRole('alert').filter({ hasText: 'The recovery plan or configuration changed.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Workflow is already running.' })).toBeVisible()
   expect(state.actions.filter(action => action.path.endsWith('/runs'))).toHaveLength(1)
   expect(state.actions.filter(action => action.path.endsWith('/recover-jobs'))).toHaveLength(1)
   expect(await canvasState(page)).toEqual(before)
@@ -1445,7 +1447,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     expect(state.layoutSubmissions.at(-1).layout.views[0]).toMatchObject({ name: 'Daily load', workflowIds: ['a', 'child'] })
     expect(Object.keys(state.layoutSubmissions.at(-1).layout.views[0].positions).sort()).toEqual(['a', 'child'])
     const second = await context.newPage()
-    const other = await setup(second, source, linkedViewRows, shared)
+    const other = await setup(second, source, linkedViewRows, shared, { actor: 'Bob' })
     await second.getByRole('tab', { name: 'Daily load', exact: true }).click()
     await expect(node(second, 'b')).toHaveCount(0)
     await expect(second.locator('.dependency-note-text')).toHaveText('Daily group')
@@ -1456,7 +1458,11 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await second.getByRole('dialog').getByRole('button', { name: 'Rename worksheet', exact: true }).click()
     await saveChanges(second)
     await page.getByRole('dialog').getByRole('button', { name: 'Rename worksheet', exact: true }).click()
-    await expect(page.getByRole('alert')).toContainText('Another user changed the same item')
+    await expect(page.getByRole('alert')).toContainText('Last shared edit by Bob')
+    await page.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Resolve conflict', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Bob')
     await expect(page.getByRole('tab', { name: 'Conflicting name', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Use shared changes', exact: true }).click()
     await expect(page.getByRole('tab', { name: 'Daily renamed', exact: true })).toBeVisible()
@@ -1872,11 +1878,13 @@ test('execution plan list retries and retains the selected plan through detail e
   await expect(inspector.locator('.dm-plan-header')).toContainText('Started from Parent A')
   state.rejectPlanDetail = true
   await page.clock.runFor(2500)
-  await expect(inspector.getByRole('alert')).toContainText('Plan detail unavailable')
+  await expect(inspector.getByRole('alert').filter({ hasText: 'Plan detail unavailable' })).toBeVisible()
   await expect(inspector.locator('.run-plan')).toContainText('Child snapshot')
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + executionPlanId)
   state.rejectPlanDetail = false
   await page.clock.runFor(2500)
+  await expect(inspector.getByRole('alert')).toHaveCount(2)
+  while (await inspector.getByRole('alert').count()) await inspector.getByRole('alert').first().getByRole('button', { name: 'Dismiss error' }).click()
   await expect(inspector.getByRole('alert')).toHaveCount(0)
   expect(state.planWrites).toEqual([])
   expect(state.errors).toEqual([])
@@ -2124,7 +2132,8 @@ test('dependency execution log handles missing history and retries unavailable l
   await expect(inspector.getByRole('alert')).toContainText('Log temporarily unavailable')
   unavailable = false
   await inspector.getByRole('button', { name: 'Refresh log', exact: true }).click()
-  await expect(inspector.getByRole('alert')).toContainText('Event log is unavailable: Snowflake connection is unavailable')
+  await expect(inspector.getByRole('alert').filter({ hasText: 'Event log is unavailable: Snowflake connection is unavailable' })).toBeVisible()
+  await expect(inspector.getByRole('alert').filter({ hasText: 'Log temporarily unavailable' })).toBeVisible()
   await expect(inspector).toContainText('No rows found for this run.')
   expect(state.errors).toEqual([])
 })
@@ -2466,5 +2475,76 @@ test('live dependency configuration retains edits through an autosave failure an
   await autoSaved(page)
   await page.reload()
   await expect(page.locator('.dependency-note-text')).toHaveText('Must survive failure')
+  expect(state.errors).toEqual([])
+})
+
+
+test('successful workflow queue notifications expire after five seconds', async ({ page }) => {
+  const state = await actionFixture(page)
+  await page.clock.install()
+  await (await workflowMenu(page)).getByRole('button', { name: 'Run with downstream dependencies', exact: true }).click()
+  await expect(page.locator('.od-message')).toContainText('Child queued with downstream dependencies')
+  await page.clock.runFor(4500)
+  await expect(page.locator('.od-message')).toBeVisible()
+  await page.clock.runFor(600)
+  await expect(page.locator('.od-message')).toHaveCount(0)
+  expect(state.actions.filter(action => action.method === 'POST')).toHaveLength(1)
+  expect(state.errors).toEqual([])
+})
+
+test('a JSON refresh error survives automatic recovery and initial canvas loading until dismissed', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES', initialRows, null, { invalidLayoutReads: 1 })
+  const notice = page.getByRole('alert').filter({ hasText: 'Expected JSON from /api/orchestration/task-engine/configuration/layout (HTTP 502)' })
+  await expect(notice).toBeVisible()
+  await autoSaved(page)
+  await expect(node(page, 'child')).toBeVisible()
+  await page.clock.install()
+  await page.clock.runFor(6500)
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.clock.runFor(3500)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(state.submissions).toEqual([])
+  expect(state.layoutSubmissions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('autosave errors stay visible after retry succeeds until dismissed with X', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  state.rejectLayoutSave = true
+  await addNote(page, 'Keep the error visible')
+  const notice = page.getByRole('alert').filter({ hasText: 'Changes are not saved: Layout unavailable' })
+  await expect(notice).toBeVisible()
+  state.rejectLayoutSave = false
+  await notice.getByRole('button', { name: 'Retry', exact: true }).click()
+  await autoSaved(page)
+  await expect.poll(() => state.layoutSubmissions.length).toBe(1)
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(state.layoutSubmissions[0].layout.notes[0].text).toBe('Keep the error visible')
+  expect(state.errors).toEqual([])
+})
+
+
+test('an interrupted SPCS connection has a clear retained error and reconnects automatically', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  let unavailable = true
+  await page.route('**/api/orchestration/task-engine/configuration', async route => {
+    if (unavailable && route.request().method() === 'GET') return route.fulfill({ status: 503, contentType: 'text/plain', body: 'upstream connect error or disconnect/reset before headers. reset reason: connection termination' })
+    return route.fallback()
+  })
+  const notice = page.getByRole('alert').filter({ hasText: 'Service connection interrupted (HTTP 503)' })
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('/api/orchestration/task-engine/configuration')
+  await expect(notice).not.toContainText('Expected JSON')
+  unavailable = false
+  await autoSaved(page)
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+  await expect(notice).toHaveCount(0)
+  expect(state.submissions).toEqual([])
+  expect(state.layoutSubmissions).toEqual([])
   expect(state.errors).toEqual([])
 })

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LoadingState from '../components/LoadingState.jsx'
+import ErrorNotice from '../components/ErrorNotice.jsx'
 import { api, configurationApi } from '../api.js'
 import { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import DependencyWorkspace from '../components/DependencyWorkspace.jsx'
@@ -58,6 +59,13 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
+  const [notice, setNotice] = useState('')
+  const [conflictReveal, setConflictReveal] = useState(0)
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), 5000)
+    return () => window.clearTimeout(timer)
+  }, [message])
   const canvas = useRef(null)
   const editor = useLiveDependencies(source, acting || Boolean(dialog))
   const { rows, setRows, catalog, revision, loading, saving, dirty, layoutChanged } = editor
@@ -133,30 +141,34 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   }
   const busy = loading || saving || acting || Boolean(dialog)
   const feedback = <>
-    {selection.error && <div className="alert error" role="alert">Could not determine the configuration source. <button className="button" type="button" onClick={selection.retry}>Retry now</button></div>}
-    {error && <div className="alert error" role="alert">{error}</div>}
-    {(editor.error || editor.syncError) && <div className="alert error" role="alert">{editor.error ? `Changes are not saved: ${editor.error}` : `Live updates unavailable: ${editor.syncError}`} <button className="button" type="button" onClick={editor.retry}>Retry</button></div>}
-    {editor.conflicts > 0 && <div className="alert error" role="alert">Another user changed the same item. Your changes are not saved.
+    <ErrorNotice message={selection.error ? `Could not determine the configuration source: ${selection.error}` : ''}><button className="button" type="button" onClick={selection.retry}>Retry now</button></ErrorNotice>
+    <ErrorNotice message={error} />
+    <ErrorNotice message={editor.error ? `Changes are not saved: ${editor.error}` : editor.syncError ? `Live updates unavailable: ${editor.syncError}` : ''}><button className="button" type="button" onClick={editor.retry}>Retry</button></ErrorNotice>
+    <ErrorNotice message={editor.conflicts > 0 ? `Conflicting shared changes detected. ${editor.conflictUsers?.length ? `Last shared edit by ${editor.conflictUsers.join(', ')}.` : 'The other editor’s name is unavailable.'}` : ''} reopen={conflictReveal}>
+      <p>Your changes are not saved. Choose which changes to use.</p>
       <button className="button" type="button" onClick={() => editor.resolve(false)}>Use shared changes</button>
       <button className="button" type="button" onClick={() => editor.resolve(true)}>Keep my changes</button>
-    </div>}
-    {live.error && <div className="dependency-canvas-feedback" role="alert">Live run status could not be refreshed. Showing the last received status. <button className="button" type="button" onClick={live.refresh}>Retry</button></div>}
+    </ErrorNotice>
+    <ErrorNotice message={live.error ? `Live run status could not be refreshed: ${live.error}. Showing the last received status.` : ''} className="dependency-canvas-feedback"><button className="button" type="button" onClick={live.refresh}>Retry</button></ErrorNotice>
+    <ErrorNotice message={notice} className="dependency-canvas-feedback" />
     {message && <div className="od-message" role="status">{message}</div>}
-    {errors.length > 0 && <div className="od-errors" role="alert"><strong>Configuration needs attention</strong><ul>{errors.map((item, index) => <li key={index}>{item.message}</li>)}</ul></div>}
+    <ErrorNotice message={errors.length ? `Configuration needs attention: ${errors.map(item => item.message).join(" · ")}` : ""} className="od-errors" />
   </>
   return <section className="page od-page od-canvas-page">
     <header className="od-heading"><h1>Dependency configuration</h1></header>
+    <div className="dependency-surface">
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
-    {!catalog && feedback}
-    {catalog && editor.layout && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={editor.layout} importLocal={editor.layoutRevision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} onWorkflowMenuOpen={source === 'POSTGRES' ? live.refresh : undefined} disabled={busy} initialQuery={workflowName} feedback={feedback}
+    <div className="dependency-canvas-notices">{feedback}</div>
+    {catalog && editor.layout && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={editor.layout} importLocal={editor.layoutRevision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} onWorkflowMenuOpen={source === 'POSTGRES' ? live.refresh : undefined} disabled={busy} initialQuery={workflowName} onNotice={setNotice}
       historyAction={<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button>}
       actions={<>
-        <span className={`dependency-save-status${editor.error || editor.syncError || editor.conflicts ? ' is-error' : ''}`} role="status" aria-live="polite">{editor.conflicts ? 'Resolve conflict' : editor.error ? 'Not saved' : saving ? 'Saving…' : dirty ? 'Changes pending…' : editor.syncError ? 'Reconnecting…' : 'Live · All changes saved'}</span>
+        <span className={`dependency-save-status${editor.error || editor.syncError || editor.conflicts ? ' is-error' : ''}`} role="status" aria-live="polite">{editor.conflicts ? <button className="dependency-conflict-open" type="button" onClick={() => setConflictReveal(value => value + 1)}>Resolve conflict</button> : editor.error ? 'Not saved' : saving ? 'Saving…' : dirty ? 'Changes pending…' : editor.syncError ? 'Reconnecting…' : 'Live · All changes saved'}</span>
         <button className="button" type="button" disabled={busy || !editor.canUndo || editor.conflicts > 0} onClick={editor.undo} aria-label="Undo" title="Undo your last change">↶ Undo</button>
         {returnContext && <button className="button" type="button" disabled={busy || dirty} onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}
       </>}
       onAdd={(workflow, parentId, initialRules) => setDialog({ type: 'connection', workflow, parentId, initialRules })}
       onEdit={rule => setDialog({ type: 'connection', workflow: workflows.find(row => row.id === rule.workflowId), rule })} />}
+    </div>
     {dialog?.type === 'connection' && <ConnectionDialog trial={trial} workflow={dialog.workflow} rows={workflows} parentId={dialog.parentId} rule={dialog.rule} initialRules={dialog.initialRules} onClose={() => setDialog(null)}
       onRemove={() => { setRows(current => removeWorkflowParent(current, dialog.rule.id)); setMessage(''); setDialog(null) }}
       onAdd={values => { setRows(current => dialog.rule ? current.map(row => row.id === dialog.rule.id ? values : row) : addWorkflowParent(current, dialog.workflow.workflowId, values)); setMessage(''); setDialog(null) }} />}

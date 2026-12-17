@@ -82,6 +82,8 @@ export class DependencySession {
       layout: this.doc ? copy(layoutValue(this.doc.layout)) : null, layoutVersion: this.layoutVersion,
       revision: this.catalog?.revision, layoutRevision: this.visual?.revision, rulesDirty: !!this.base && !same(this.base.workflows, this.doc.workflows), loading: this.loading, saving: this.saving,
       dirty: !!this.base && (!same(this.base, this.doc) || !!this.persistPositions), error: this.error, syncError: this.syncError,
+      conflictUsers: [...new Set(this.conflicts.map(edit => edit.path[0] === 'layout' ? this.visual?.updated_by
+        : this.catalog?.revisions?.[0]?.changed_by || this.catalog?.updated_by || this.catalog?.workflows?.find(row => String(row.WORKFLOW_ID) === edit.path[1])?.UPDATED_BY).filter(Boolean))],
       conflicts: this.conflicts.length, canUndo: this.history.length > 0 }
   }
   receive(catalog, visual) {

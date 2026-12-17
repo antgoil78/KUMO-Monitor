@@ -58,6 +58,16 @@ class ValidationTests(unittest.TestCase):
         deleted = views_draft(1); deleted['layout']['views'] = []
         self.assertEqual(layout.save_snowflake(deleted)['layout']['views'], [])
 
+    @patch('orchestration_configuration.lock_configuration')
+    @patch('dependency_layout.sf.execute_service')
+    @patch('dependency_layout.sf.query_one_service', return_value={})
+    def test_snowflake_layout_reports_the_request_actor_after_a_new_read(self, query, execute, lock):
+        saved = layout.save_snowflake(draft(), 'ALICE')
+        stored = next(call.args[1]['value'] for call in execute.call_args_list if 'INSERT INTO' in call.args[0])
+        query.return_value = dict(PARAMETER_VALUE=stored)
+        self.assertEqual(layout.read_snowflake(), saved)
+        self.assertEqual(saved['updated_by'], 'ALICE')
+
     def test_roundtrip_preserves_text_color_coordinates_and_dimensions(self):
         self.assertEqual(layout.validate(draft()), (0, draft()['layout']))
         self.assertEqual(layout.validate(dict(revision=1, layout=dict(positions={}, notes=[]))), (1, dict(positions={}, notes=[])))
@@ -119,6 +129,7 @@ class PostgresTests(unittest.TestCase):
         saved = self.service.save(draft(), 'ALICE')
         second = Layout(Store(self.store.settings))
         self.assertEqual(second.read(), saved)
+        self.assertEqual(second.read()['updated_by'], 'ALICE')
         current = next(item for item in Graphs(self.store).status()['graphs'] if item['id'] == graph['id'])
         for field in ['revision', 'definition', 'definition_hash']:
             self.assertEqual(current[field], graph[field])
@@ -126,6 +137,7 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(second.read(), saved)
         deleted = second.save(dict(revision=1, layout=dict(positions={}, notes=[])), 'BOB')
         self.assertEqual(Layout(Store(self.store.settings)).read(), deleted)
+        self.assertEqual(deleted['updated_by'], 'BOB')
         with self.store.connect() as conn:
             self.assertEqual(conn.execute('SELECT updated_by FROM kumo_task_engine.dependency_layout').fetchone()['updated_by'], 'BOB')
 

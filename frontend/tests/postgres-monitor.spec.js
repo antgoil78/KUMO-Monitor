@@ -86,7 +86,7 @@ async function setup(page, { started = false, healthUnavailable = false, waitFor
       if (state.healthUnavailable) return route.fulfill({ status: 503, json: { error: 'Backend temporarily unavailable' } })
       body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, legacyEngineRetired: true, postgresEnginePrimary: primary }
     }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === prefix + '/monitor') {
       if (state.fail) return route.fulfill({ status: 503, json: { error: 'PostgreSQL status unavailable' } })
       body = { ...state.data, rows: state.data.rows.map(monitorRow) }
@@ -1060,7 +1060,7 @@ test('missing feature discovery never selects Snowflake or opens a presence stre
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname
     requests.push(path)
-    return route.fulfill({ status: path === '/api/health' ? 503 : 200, json: path === '/api/health' ? { error: 'Unavailable' } : { ok: true } })
+    return route.fulfill({ status: path === '/api/health' ? 503 : 200, json: path === '/api/health' ? { error: 'Unavailable' } : { ok: true, userName: 'TESTER' } })
   })
   await page.goto('/?page=orchestrationMonitor')
   await expect(page.getByRole('alert')).toContainText('Could not determine the configuration source')

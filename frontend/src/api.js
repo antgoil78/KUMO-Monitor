@@ -31,8 +31,14 @@ async function requestJson(url, options = {}) {
   let data = null
   try {
     data = text ? JSON.parse(text) : null
-  } catch (err) {
-    throw new Error(`Expected JSON from ${url}, got: ${text.slice(0, 160)}`)
+  } catch {
+    const interrupted = /upstream connect error|disconnect\/reset before headers/i.test(text)
+    const err = new Error(interrupted
+      ? `Service connection interrupted (HTTP ${response.status}) while requesting ${url}.`
+      : `Expected JSON from ${url} (HTTP ${response.status}), got: ${text.slice(0, 160)}`)
+    err.status = response.status
+    err.responseText = text.slice(0, 160)
+    throw err
   }
 
   if (!response.ok) {
@@ -114,10 +120,13 @@ export const api = {
   }),
   session: () => {
     if (!sessionRequest) {
-      sessionRequest = requestJson('/api/session').catch(error => {
-        sessionRequest = null
-        throw error
-      })
+      sessionRequest = requestJson('/api/session').then(data => {
+        const user = String(data?.userName || '').trim()
+        if (data?.ok === false || !user || ['UNKNOWN', 'UNIDENTIFIED'].includes(user.toUpperCase())) {
+          throw new Error(data?.error || 'Snowflake has not identified your user yet.')
+        }
+        return data
+      }).finally(() => { sessionRequest = null })
     }
     return sessionRequest
   },
