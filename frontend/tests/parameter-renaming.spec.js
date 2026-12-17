@@ -9,7 +9,7 @@ test('rename a built-in key and add an ordinary string parameter through Setting
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV' }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/application-parameters/items') {
       const payload = request.postDataJSON()
       state.writes.push({ method: request.method(), payload })

@@ -8,7 +8,7 @@ async function trial(page, { enabled = true, failFirst = false } = {}) {
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: enabled, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/orchestration/monitor') body = { ok: true, rows: [], submissions: [], runsEnabled: true }
     if (path === '/api/orchestration/task-engine') {
       state.reads++

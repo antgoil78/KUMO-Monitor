@@ -14,7 +14,7 @@ test('workflow-wide execution mode saves, reloads and appears in the run dialog'
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/orchestration/monitor') body = { ok: true, rows: [{ ...workflow, canRun: true,
       run: { status: 'SUCCESS' }, progress: { total: 2, succeeded: 2, failed: 0, skipped: 0, percent: 100 },
       jobs: jobs.map(job => ({ ...job, JOB_IS_ENABLED: true, run: { status: 'SUCCESS' } })) }], warnings: [], submissions: [] }

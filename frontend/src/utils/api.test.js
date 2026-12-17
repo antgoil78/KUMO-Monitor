@@ -39,3 +39,36 @@ test('normal JSON responses and structured API errors keep their existing behavi
     return true
   })
 })
+
+test('session lookups share an in-flight request but do not cache users or failures indefinitely', async t => {
+  const previous = globalThis.window
+  globalThis.window = { sessionStorage: { getItem: () => 'test-client' }, setTimeout, clearTimeout }
+  t.after(() => { globalThis.window = previous })
+  const { api } = await import('../api.js')
+  let release
+  const fetch = t.mock.method(globalThis, 'fetch', () => new Promise(resolve => { release = resolve }))
+  const first = api.session(), second = api.session()
+  assert.equal(first, second)
+  assert.equal(fetch.mock.callCount(), 1)
+  release(new Response('{"ok":false,"userName":"UNKNOWN","error":"Identity unavailable"}'))
+  await assert.rejects(first, /Identity unavailable/)
+  await assert.rejects(second, /Identity unavailable/)
+  const alice = api.session()
+  release(new Response('{"ok":true,"userName":"ALICE"}'))
+  assert.equal((await alice).userName, 'ALICE')
+  const bob = api.session()
+  release(new Response('{"ok":true,"userName":"BOB"}'))
+  assert.equal((await bob).userName, 'BOB')
+  assert.equal(fetch.mock.callCount(), 3)
+})
+
+test('a successful HTTP status with a missing or placeholder user is never accepted as identified', async t => {
+  const previous = globalThis.window
+  globalThis.window = { sessionStorage: { getItem: () => 'test-client' }, setTimeout, clearTimeout }
+  t.after(() => { globalThis.window = previous })
+  const { api } = await import('../api.js')
+  const users = ['', 'UNKNOWN', 'UNIDENTIFIED', 'ALICE']
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ ok: true, userName: users.shift() })))
+  for (let attempt = 0; attempt < 3; attempt++) await assert.rejects(api.session(), /not identified/)
+  assert.equal((await api.session()).userName, 'ALICE')
+})

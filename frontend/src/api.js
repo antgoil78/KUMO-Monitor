@@ -120,10 +120,13 @@ export const api = {
   }),
   session: () => {
     if (!sessionRequest) {
-      sessionRequest = requestJson('/api/session').catch(error => {
-        sessionRequest = null
-        throw error
-      })
+      sessionRequest = requestJson('/api/session').then(data => {
+        const user = String(data?.userName || '').trim()
+        if (data?.ok === false || !user || ['UNKNOWN', 'UNIDENTIFIED'].includes(user.toUpperCase())) {
+          throw new Error(data?.error || 'Snowflake has not identified your user yet.')
+        }
+        return data
+      }).finally(() => { sessionRequest = null })
     }
     return sessionRequest
   },

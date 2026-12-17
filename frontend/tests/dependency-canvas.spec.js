@@ -26,7 +26,7 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
     const request = route.request(), pathname = new URL(request.url()).pathname
     let body = { ok: true }
     if (pathname === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true, taskPrototypeEnabled: postgres, postgresEnginePrimary: postgres }
-    if (pathname === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (pathname === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (pathname === (postgres ? '/api/orchestration/task-engine/monitor' : '/api/orchestration/monitor')) {
       state.monitorRequests++
       if (state.rejectMonitor) return route.fulfill({ status: 503, json: { error: 'Monitor unavailable' } })

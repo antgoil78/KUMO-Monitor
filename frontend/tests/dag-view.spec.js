@@ -32,7 +32,7 @@ async function setup(page) {
       return route.fulfill({ json: { ok: true, cascadeId: 'run-group' } })
     }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, postgresEnginePrimary: true, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === prefix + '/flow') body = { ok: true, source: 'PostgreSQL', configurationStore: 'POSTGRES', graphId: 'graph', configurationRevision: state.revision, workflows, dependencies, jobs }
     if (path === prefix + '/monitor') {
       if (state.rejectMonitor) return route.fulfill({ status: 503, json: { error: 'Database disconnected' } })

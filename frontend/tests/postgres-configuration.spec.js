@@ -29,7 +29,7 @@ async function setup(page, target = 'orchestrationWorkflow') {
     state.requests.push(path)
     let body = { ok: true }, createdWorkflowId = null
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === `${prefix}/layout` || path === '/api/orchestration/configuration/layout') {
       if (req.method() === 'PUT') visual = { ok: true, revision: visual.revision + 1, layout: req.postDataJSON().layout }
       return route.fulfill({ json: visual })

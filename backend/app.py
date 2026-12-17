@@ -696,14 +696,16 @@ def _activity_lease_diagnostics():
 
 def _user_key(session_info):
     user_name = str(session_info.get("userName") or "").strip()
-    if user_name and user_name.upper() != "UNKNOWN":
+    if user_name.upper() in ("UNKNOWN", "UNIDENTIFIED"):
+        return "UNKNOWN"
+    if user_name:
         return user_name.upper()
     display_name = str(session_info.get("displayName") or "").strip()
     return display_name.upper() if display_name else "UNKNOWN"
 
 
 def _session_cache_key():
-    token = request.headers.get("Sf-Context-Current-User-Token", "") if has_request_context() else ""
+    token = request.headers.get("Sf-Context-Current-User-Token", "").strip() if has_request_context() else ""
     if token:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
     return f"mode:{sf.connection_mode()}"
@@ -715,19 +717,27 @@ def _request_client_id():
     return str(request.headers.get("X-Kumo-Client-Id") or request.args.get("clientId") or "").strip()[:100]
 
 
+def _identified_session(value):
+    user = str((value or {}).get("userName") or "").strip()
+    return bool(user and user.upper() not in ("UNKNOWN", "UNIDENTIFIED") and value.get("ok") is not False and not value.get("systemActor"))
+
+
 def _register_client_actor(session_info):
     client_id = _request_client_id()
-    user_name = str((session_info or {}).get("userName") or "").strip()
-    if not client_id or not user_name or user_name.upper() in ("UNKNOWN", "UNIDENTIFIED"):
+    if not client_id or not _identified_session(session_info):
         return
-    actor = {
-        "userName": user_name,
-        "displayName": session_info.get("displayName") or user_name,
-        "roleName": session_info.get("roleName") or "Unknown role",
-    }
+    actor = {key: session_info[key] for key in (
+        'userName', 'displayName', 'firstName', 'lastName', 'roleName', 'warehouseName',
+        'mode', 'callerRightsActive', 'callerTokenPresent') if key in session_info}
     now = time.monotonic()
     with _client_actors_lock:
-        _client_actors[client_id] = {"actor": actor, "lastSeenMonotonic": now}
+        token_key = _session_cache_key()
+        if sf.connection_mode() == 'spcs-service-oauth':
+            previous = _client_actors.get(client_id, {})
+            if previous.get('actor', {}).get('userName') != actor.get('userName'):
+                return
+            token_key = previous.get('tokenKey')
+        _client_actors[client_id] = {"actor": actor, "tokenKey": token_key, "lastSeenMonotonic": now}
         stale = [key for key, value in _client_actors.items() if now - float(value.get("lastSeenMonotonic") or 0) > 600]
         for key in stale:
             _client_actors.pop(key, None)
@@ -743,28 +753,51 @@ def _client_actor():
         if not item or now - float(item.get("lastSeenMonotonic") or 0) > 600:
             _client_actors.pop(client_id, None)
             return None
+        # A caller token takes precedence over a reused/duplicated browser ID.
+        if request.headers.get('Sf-Context-Current-User-Token') and item.get('tokenKey') != _session_cache_key():
+            return None
         item["lastSeenMonotonic"] = now
         return dict(item.get("actor") or {})
 
 
 def _cached_session_context():
+    if sf.connection_mode() == 'spcs-service-oauth':
+        actor = _client_actor()
+        if actor:
+            return {**actor, 'callerTokenPresent': False, 'callerRightsActive': False}
+        # CURRENT_USER() without a caller token would identify the service owner.
+        raise PermissionError('Snowflake user identity is not available yet. Retrying the session lookup.')
     key = _session_cache_key()
-    now = time.monotonic()
     ttl = max(10, int(config.KUMO_SESSION_CACHE_SECONDS or 300))
     with _session_cache_lock:
-        cached = _session_cache.get(key)
-        if cached and now - float(cached.get("cachedMonotonic") or 0) < ttl:
-            return dict(cached["session"])
-
-    with sf.query_tag("KUMO_MONITOR_USER_SESSION"):
-        session_info = sf.session_context()
-    with _session_cache_lock:
-        _session_cache[key] = {"session": dict(session_info), "cachedMonotonic": now}
-        if len(_session_cache) > 200:
-            oldest = sorted(_session_cache, key=lambda item: _session_cache[item].get("cachedMonotonic") or 0)[:50]
-            for stale_key in oldest:
-                _session_cache.pop(stale_key, None)
-    return session_info
+        cached = _session_cache.setdefault(key, {})
+        lookup_lock = cached.setdefault('lookupLock', Lock())
+    # Concurrent requests for one caller share a lookup; other callers do not wait.
+    with lookup_lock:
+        now = time.monotonic()
+        with _session_cache_lock:
+            cached = _session_cache.setdefault(key, cached)
+            if _identified_session(cached.get('session')) and now - float(cached.get('cachedMonotonic') or 0) < ttl:
+                return dict(cached['session'])
+            if now < cached.get('retryAt', 0):
+                raise RuntimeError('Snowflake user identity is temporarily unavailable. Retrying shortly.')
+        try:
+            with sf.query_tag("KUMO_MONITOR_USER_SESSION"):
+                session_info = sf.session_context()
+            if not _identified_session(session_info):
+                raise RuntimeError('Snowflake did not return an identified user. Retrying the session lookup.')
+        except Exception:
+            with _session_cache_lock:
+                cached['retryAt'] = time.monotonic() + 2
+            raise
+        with _session_cache_lock:
+            cached.update(session=dict(session_info), cachedMonotonic=time.monotonic(), retryAt=0)
+            if len(_session_cache) > 200:
+                oldest = sorted((item for item, value in _session_cache.items() if not value.get('lookupLock') or not value['lookupLock'].locked()),
+                                key=lambda item: _session_cache[item].get('cachedMonotonic', 0))[:50]
+                for stale_key in oldest:
+                    _session_cache.pop(stale_key, None)
+        return session_info
 
 
 def _register_active_user(session_info, source="session"):
@@ -1305,37 +1338,41 @@ def _json_error(message, status=400):
     return jsonify({"ok": False, "error": str(message)}), status
 
 
-def _request_activity_actor():
-    # A client ID is stable for the browser tab and is registered by
-    # /api/session. Prefer that exact binding on EventSource/heartbeat requests,
-    # where the SPCS ingress caller-token header may not always be forwarded.
+def _request_activity_actor(resolve=False):
+    if has_request_context() and not request.path.startswith('/api/'):
+        return {"userName": "BACKEND", "displayName": "KUMO backend", "roleName": "Application service", "systemActor": True}
     actor = _client_actor()
     if actor:
         return actor
-    try:
-        key = _session_cache_key()
+    # No shared service-mode cache may supply a browser user's identity.
+    if has_request_context() and request.headers.get('Sf-Context-Current-User-Token'):
         with _session_cache_lock:
-            cached = _session_cache.get(key)
-            session_info = dict((cached or {}).get("session") or {})
-        if session_info:
-            return {
-                "userName": session_info.get("userName") or "UNKNOWN",
-                "displayName": session_info.get("displayName") or session_info.get("userName") or "Unknown user",
-                "roleName": session_info.get("roleName") or "Unknown role",
-            }
-    except Exception:
-        pass
-    # Local/password mode has one configured Snowflake identity, so it can be
-    # attributed without opening a database connection. In caller-rights SPCS,
-    # only use identity resolved from that caller's token cache above.
+            session_info = dict((_session_cache.get(_session_cache_key()) or {}).get('session') or {})
+        if not _identified_session(session_info) and resolve:
+            try:
+                session_info = _cached_session_context()
+            except Exception as exc:
+                app.logger.warning('Could not restore caller identity: %s', exc)
+        if _identified_session(session_info):
+            _register_client_actor(session_info)
+            return session_info
+    if (has_request_context() and request.path in ('/api/health', '/api/activity', TASK_PROTOTYPE_PREFIX + '/ready')
+            and not _request_client_id() and not request.headers.get('Sf-Context-Current-User-Token')):
+        return {"userName": "BACKEND", "displayName": "KUMO backend", "roleName": "Application service", "systemActor": True}
+    if config.USE_MOCK:
+        return _actor_context()
     if sf.connection_mode() == "password":
         user_name = config.SNOWFLAKE_USER or "UNKNOWN"
-        return {
-            "userName": user_name,
-            "displayName": os.getenv("KUMO_DISPLAY_NAME", "").strip() or user_name,
-            "roleName": config.SNOWFLAKE_ROLE or "Unknown role",
-        }
+        return {"userName": user_name, "displayName": os.getenv("KUMO_DISPLAY_NAME", "").strip() or user_name,
+                "roleName": config.SNOWFLAKE_ROLE or "Unknown role"}
     return {"userName": "UNIDENTIFIED", "displayName": "Unidentified client", "roleName": "Unknown role"}
+
+
+def _action_actor_context():
+    actor = _request_activity_actor(resolve=True)
+    if not _identified_session(actor):
+        raise PermissionError('Your user identity could not be verified. Reconnect and retry the action.')
+    return actor
 
 
 def _ensure_background_services():
@@ -1393,12 +1430,13 @@ def bind_request_context():
     ):
         return _json_error('The old workflow engine is retired. Use Orchestration / Monitor or Workflow.', 410)
     if request.path not in ("/api/admin/activity-log", "/api/admin/activity-log/download", "/api/session"):
-        category = "SYSTEM" if request.path in ("/api/health", "/api/activity") else "USER"
+        category = "SYSTEM" if (not request.path.startswith('/api/') or request.path in (
+            "/api/health", "/api/activity", TASK_PROTOTYPE_PREFIX + '/ready')) else "USER"
         g.activity_log_id = activity_journal.start(
             category,
             "HTTP_REQUEST",
             f"{request.method} {request.path}",
-            actor=_request_activity_actor(),
+            actor=_request_activity_actor(resolve=category == "USER" and bool(_request_client_id())),
             details={"method": request.method, "path": request.path, "ipAddress": _client_ip()},
         )
     app.logger.info(
@@ -2211,7 +2249,9 @@ def application_parameter_items():
 def events():
     # The browser opens this stream after /api/session has registered its stable
     # client ID. Avoid a new Snowflake identity lookup on every SSE reconnect.
-    actor = _request_activity_actor()
+    actor = _request_activity_actor(resolve=True)
+    if not _identified_session(actor):
+        return jsonify(ok=False, identityRequired=True, error='Resolve your Snowflake user before opening the event stream.'), 503
     client_metadata = {
         "clientId": str(request.args.get("clientId") or "")[:100],
         "page": str(request.args.get("page") or "Unknown page")[:100],
@@ -2931,4 +2971,4 @@ def not_found(error):
     return send_from_directory(app.static_folder, "index.html")
 
 
-register_task_prototype(app, _request_activity_actor, log_setup=_ensure_environment)
+register_task_prototype(app, _action_actor_context, log_setup=_ensure_environment)

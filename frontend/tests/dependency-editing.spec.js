@@ -18,7 +18,7 @@ async function setup(page) {
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/orchestration/configuration') {
       if (request.method() === 'PUT') {
         if (state.rejectSave) return route.fulfill({ status: 503, json: { ok: false, error: 'Configuration unavailable' } })

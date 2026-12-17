@@ -10,7 +10,7 @@ test('edit current workflow notification rules, retain a failed save, and reload
     const path = new URL(route.request().url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/notification-admin') body = { ok: true, groups: [{ GROUP_NAME: 'KUMO_DEV', RECIPIENTS: 'ops@example.test' }], workflows: [workflow] }
     if (path === `/api/notification-workflows/${workflowId}`) {
       const payload = route.request().postDataJSON()

@@ -37,7 +37,7 @@ async function setup(page) {
     if (req.method() !== 'GET') state.writes.push(path)
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, postgresEnginePrimary: true, legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/orchestration/task-engine/monitor') body = { ok: true, source: 'POSTGRES', rows: [], generatedAt: stamp, submissions: [], warnings: [], refreshSeconds: 5 }
     if (path === '/api/orchestration/task-engine/history') body = { ok: true, source: 'POSTGRES', generatedAt: stamp, nextCursor: null,
       runs: state.plans.map((plan, index) => ({ runId: 'workflow-run-' + index, cascadeId: plan.id, workflowId: 'wf-' + index,

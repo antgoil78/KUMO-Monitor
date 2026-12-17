@@ -18,7 +18,7 @@ test('freshness saves independently for each parent while preserving job assignm
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
     if (path === '/api/health') body = { ok: true, environment: 'DEV', legacyEngineRetired: true }
-    if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
+    if (path === '/api/session') body = { ok: true, userName: 'TESTER', displayName: 'Tester' }
     if (path === '/api/orchestration/configuration') {
       if (request.method() === 'PUT') {
         submissions.push(request.postDataJSON())
