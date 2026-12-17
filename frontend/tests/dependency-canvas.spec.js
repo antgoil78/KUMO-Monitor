@@ -53,10 +53,13 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
       } else body = { ok: true, cascadeId: 'accepted-plan' }
     }
     if (pathname === path) {
+      if (shared?.live) configuration = shared.configuration || (shared.configuration = configuration)
       if (request.method() === 'PUT') {
-        if (state.rejectSave) return route.fulfill({ status: 409, json: { error: 'Configuration changed since loading.' } })
+        if (state.rejectSave) return route.fulfill({ status: 503, json: { error: 'Configuration unavailable' } })
+        if (shared?.live && request.postDataJSON().revision !== configuration.revision) return route.fulfill({ status: 409, json: { error: 'Configuration changed since loading.' } })
         state.submissions.push(request.postDataJSON())
-        configuration = { ...configuration, rows: state.submissions.at(-1).rows, revision: `r${state.submissions.length}` }
+        configuration = { ...configuration, rows: state.submissions.at(-1).rows, revision: shared?.live ? Number(configuration.revision || 0) + 1 : `r${state.submissions.length}` }
+        if (shared?.live) shared.configuration = configuration
       }
       body = configuration
     }
@@ -64,7 +67,8 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
       body = store.layouts[source] || { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
       if (request.method() === 'PUT') {
         const draft = request.postDataJSON()
-        if (state.rejectLayoutSave || draft.revision !== body.revision) return route.fulfill({ status: 409, json: { error: 'The shared layout changed since loading. Discard your draft and refresh before saving again.' } })
+        if (state.rejectLayoutSave) return route.fulfill({ status: 503, json: { error: 'Layout unavailable' } })
+        if (draft.revision !== body.revision) return route.fulfill({ status: 409, json: { error: 'The shared layout changed since loading. Discard your draft and refresh before saving again.' } })
         state.layoutSubmissions.push(draft)
         body = store.layouts[source] = { ok: true, revision: body.revision + 1, layout: draft.layout }
       }
@@ -116,9 +120,10 @@ async function moveWorkflow(page, id, x = 70, y = 35) {
 }
 
 async function saveChanges(page) {
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('Changes saved')
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  // Canvas edits reach the shared document in an effect after React Flow paints.
+  // Let that report settle before accepting a status left over from the last save.
+  await page.locator('.dependency-canvas').evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
 }
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
@@ -166,65 +171,48 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await expect(node(page, 'a').getByRole('img', { name: 'Successful run', exact: true })).toBeVisible()
     await expect(node(page, 'child').getByRole('img', { name: 'Running', exact: true })).toBeVisible()
     expect(await canvasState(page)).toEqual(before)
-    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+    await saveChanges(page)
     expect(state.submissions).toEqual([])
     expect(state.errors).toEqual([])
   })
 }
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
-  test(`saved layouts are shared across users and stale saves retain the draft in ${source}`, async ({ page, browser }) => {
+  test(`live layouts merge distinct edits from two users in ${source}`, async ({ page, browser }) => {
     const shared = { layouts: {} }
     const alice = await setup(page, source, initialRows, shared)
-    const bobContext = await browser.newContext({ viewport: { width: 1680, height: 1120 } })
-    const bobPage = await bobContext.newPage()
+    const context = await browser.newContext({ viewport: { width: 1680, height: 1120 } })
+    const other = await context.newPage()
     try {
-      const bob = await setup(bobPage, source, initialRows, shared)
+      const bob = await setup(other, source, initialRows, shared)
       await moveWorkflow(page, 'a', 65, 20)
-      await addNote(page, 'Shared daily group', 'Green')
       await saveChanges(page)
-      const aliceLayout = structuredClone(shared.layouts[source])
-      await moveWorkflow(bobPage, 'b', -40, 35)
-      await addNote(bobPage, 'Unsaved Bob group', 'Red')
-      const bobDraft = await canvasState(bobPage)
-      await bobPage.getByRole('button', { name: 'Save changes', exact: true }).click()
-      await expect(bobPage.getByRole('alert')).toContainText('shared layout changed')
-      expect(await canvasState(bobPage)).toEqual(bobDraft)
-      await expect(bobPage.locator('.dependency-note-text')).toHaveText('Unsaved Bob group')
-      expect(shared.layouts[source]).toEqual(aliceLayout)
-      await bobPage.getByRole('button', { name: 'Discard changes', exact: true }).click()
-      await expect(bobPage.locator('.react-flow__node-note')).toHaveCount(0)
-      await bobPage.getByRole('button', { name: 'Refresh', exact: true }).click()
-      await expect(bobPage.locator('.dependency-note-text')).toHaveText('Shared daily group')
-      const bobPositions = (await canvasState(bobPage)).positions
-      expect(bobPositions).toEqual((await canvasState(page)).positions)
-      await expect(bobPage.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
-      await expect(bobPage.locator('.dependency-note-resize')).toHaveCount(0)
-      await moveWorkflow(bobPage, 'child', 30, 25)
-      await saveChanges(bobPage)
-      await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-      await expect.poll(async () => (await canvasState(page)).positions).toEqual((await canvasState(bobPage)).positions)
-      expect(alice.submissions).toEqual([])
-      expect(bob.submissions).toEqual([])
-      expect(alice.errors).toEqual([])
-      expect(bob.errors).toEqual([])
-    } finally { await bobContext.close() }
+      await expect.poll(async () => (await canvasState(other)).positions.a).toEqual((await canvasState(page)).positions.a)
+      await moveWorkflow(other, 'b', -40, 35)
+      await addNote(other, 'Shared daily group', 'Red')
+      await saveChanges(other)
+      await expect(page.locator('.dependency-note-text')).toHaveText('Shared daily group')
+      await expect.poll(async () => (await canvasState(page)).positions).toEqual((await canvasState(other)).positions)
+      expect(alice.submissions).toEqual([]); expect(bob.submissions).toEqual([])
+      expect(alice.errors).toEqual([]); expect(bob.errors).toEqual([])
+    } finally { await context.close() }
   })
 }
 
-test('discard restores saved notes and positions while retaining the viewport', async ({ page }) => {
+test('undo restores notes and positions one change at a time while retaining the viewport', async ({ page }) => {
   const state = await setup(page, 'POSTGRES')
   const before = await canvasState(page)
   await moveWorkflow(page, 'a')
   await addNote(page, 'Draft group')
   const viewport = (await canvasState(page)).viewport
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.locator('.react-flow__node-note')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(async () => (await canvasState(page)).positions).toEqual(before.positions)
   expect((await canvasState(page)).viewport).toEqual(viewport)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
-  expect(state.layoutSubmissions).toEqual([])
+  await saveChanges(page)
+  expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
 })
 
@@ -235,7 +223,7 @@ test('notes can be saved before any workflows exist', async ({ page }) => {
   expect(state.layoutSubmissions[0].layout.positions).toEqual({})
   await page.reload()
   await expect(page.locator('.dependency-note-text')).toHaveText('Planned workflows')
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
 })
@@ -245,8 +233,7 @@ test('a failed layout save reports saved rules and retries only the layout', asy
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
   state.rejectLayoutSave = true
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('Dependency rules were saved. The layout could not be saved')
+  await expect(page.getByRole('alert')).toContainText('Layout unavailable')
   const draft = await canvasState(page)
   expect(state.submissions).toHaveLength(1)
   state.rejectLayoutSave = false
@@ -258,7 +245,7 @@ test('a failed layout save reports saved rules and retries only the layout', asy
 })
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
-  test(`moved and arranged positions persist across refreshes in ${source} without saving dependency rules`, async ({ page }) => {
+  test(`moved positions persist across refreshes in ${source} without saving dependency rules`, async ({ page }) => {
     const state = await setup(page, source)
     const before = await canvasState(page)
     await moveWorkflow(page, 'a')
@@ -267,19 +254,13 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     expect(moved.viewport).toEqual(before.viewport)
     expect(moved.positions.b).toEqual(before.positions.b)
     expect(moved.positions.child).toEqual(before.positions.child)
-    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
     await saveChanges(page)
     await page.reload()
     await expect(node(page, 'child')).toBeVisible()
     expect((await canvasState(page)).positions).toEqual(moved.positions)
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-    await expect.poll(async () => (await canvasState(page)).positions).toEqual(moved.positions)
-    await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
-    await expect.poll(async () => (await canvasState(page)).positions).toEqual(before.positions)
     await saveChanges(page)
-    await page.reload()
-    await expect(node(page, 'child')).toBeVisible()
-    expect((await canvasState(page)).positions).toEqual(before.positions)
+    await expect.poll(async () => (await canvasState(page)).positions).toEqual(moved.positions)
     expect(state.submissions).toEqual([])
     expect(state.errors).toEqual([])
   })
@@ -414,7 +395,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       expect((await canvasState(page)).positions).toEqual(positions)
       await expect(page.getByRole('group', { name: /^Actions for / })).toHaveCount(0)
       await expect(page.getByRole('dialog')).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+      await saveChanges(page)
     }
     await page.locator('.dependency-canvas .react-flow__pane').click({ position: { x: 12, y: 12 } })
     await expect(note).not.toHaveClass(/selected/)
@@ -491,7 +472,7 @@ test('Add Note and Edit Note popups apply text and one of four colors only after
     await expect(edit.getByRole('radio', { name: color, exact: true })).toBeChecked()
     await edit.getByRole('button', { name: 'Cancel', exact: true }).click()
   }
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
 })
@@ -558,7 +539,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
   })
 }
 
-test('Notes stay behind workflows and lines, survive arranging and rule changes, and cannot become dependencies', async ({ page }) => {
+test('Notes stay behind workflows and lines, survive rule changes, and cannot become dependencies', async ({ page }) => {
   const state = await setup(page, 'POSTGRES')
   await addNote(page, 'Loading group')
   await saveChanges(page)
@@ -569,15 +550,18 @@ test('Notes stay behind workflows and lines, survive arranging and rule changes,
   expect(await noteShape(note)).toEqual(before)
   expect(await note.evaluate(element => +element.style.zIndex)).toBeLessThan(await node(page, 'a').evaluate(element => +element.style.zIndex))
   expect(await note.evaluate(element => +element.style.zIndex)).toBeLessThan(await page.locator('.react-flow__edge').evaluate(element => +element.closest('svg').style.zIndex))
-  await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
   expect(await noteShape(note)).toEqual(before)
   await editConnection(page)
   await page.getByRole('dialog').getByRole('combobox', { name: 'Child condition', exact: true }).selectOption('OnError')
   await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
   expect(await noteShape(note)).toEqual(before)
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  while (await page.locator('.react-flow__edge').count()) {
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await saveChanges(page)
+  }
   expect(await noteShape(note)).toEqual(before)
   const snapshot = await noteShape(note)
+  const savedRules = structuredClone(state.submissions)
   await note.getByRole('button', { name: 'Edit Note', exact: true }).click()
   await page.getByRole('dialog', { name: 'Edit Note', exact: true }).getByRole('textbox', { name: 'Note text', exact: true }).focus()
   await page.keyboard.press('ArrowRight')
@@ -591,7 +575,7 @@ test('Notes stay behind workflows and lines, survive arranging and rule changes,
   await page.mouse.up()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.react-flow__edge')).toHaveCount(0)
-  expect(state.submissions).toEqual([])
+  expect(state.submissions).toEqual(savedRules)
   expect(state.errors).toEqual([])
 })
 
@@ -641,7 +625,7 @@ test('search previews matching names and supports mouse and keyboard selection w
   await expect(list).toContainText('No workflows found')
   await input.press('Escape')
   await expect(list).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
 })
@@ -672,7 +656,7 @@ test('right-click scopes both directions including parallel paths and restores a
   await expect.poll(() => visibleIds(page)).toEqual(['a', 'b', 'child', 'grandchild', 'isolated', 'outside', 'outside-child', 'parallel'])
   await expect(page.locator('.react-flow__edge')).toHaveCount(5)
   expect((await canvasState(page)).positions).toEqual(before.positions)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
   await page.screenshot({ path: test.info().outputPath('dependency-connected-context.png'), fullPage: true })
@@ -697,7 +681,7 @@ test('search can leave a focused group and isolated workflows can return to the 
   await canvasMenu(page)
   await page.getByRole('group', { name: 'Actions for canvas', exact: true }).getByRole('button', { name: 'Show all workflows', exact: true }).click()
   await expect(page.locator('.dependency-canvas .react-flow__node')).toHaveCount(8)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.errors).toEqual([])
 })
 
@@ -711,7 +695,7 @@ test('focused visibility follows draft connection changes without moving or zoom
   await expect.poll(() => visibleIds(page)).toEqual(['a', 'child', 'grandchild', 'parallel'])
   expect((await canvasState(page)).viewport).toEqual(before.viewport)
   for (const [id, location] of Object.entries((await canvasState(page)).positions)) expect(location).toEqual(before.positions[id])
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => visibleIds(page)).toEqual(['a', 'b', 'child', 'grandchild', 'parallel'])
   expect(await canvasState(page)).toEqual(before)
   expect(state.submissions).toEqual([])
@@ -783,7 +767,7 @@ test('Actions popup stays inside the viewport and dismisses without changing the
 test('history opens above the full-height canvas without changing its layout or viewport', async ({ page }) => {
   const state = await setup(page, 'POSTGRES')
   const toolbar = page.getByRole('toolbar', { name: 'Dependency configuration actions' })
-  const buttons = await Promise.all(['Configuration history', 'Arrange workflows', 'Save changes'].map(name => toolbar.getByRole('button', { name, exact: true }).boundingBox()))
+  const buttons = await Promise.all(['Configuration history', 'Undo'].map(name => toolbar.getByRole('button', { name, exact: true }).boundingBox()))
   expect(new Set(buttons.map(box => Math.round(box.y))).size).toBe(1)
   const canvas = await page.locator('.dependency-canvas').boundingBox()
   const tabs = await page.getByRole('tablist', { name: 'Dependency worksheets', exact: true }).boundingBox()
@@ -843,11 +827,10 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     const placedPositions = (await canvasState(page)).positions
     await expect(page.locator('.react-flow__edge')).toHaveCount(1)
     await expect(page.locator('.react-flow__edge')).toHaveClass(/react-flow__edge-straight/)
-    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
     expect(state.submissions).toEqual([])
 
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(page.locator('.od-message')).toContainText('saved')
+    await saveChanges(page)
     expect(state.submissions).toHaveLength(1)
     expect(state.submissions[0]).toMatchObject({ revision: 'r0' })
     expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ parentId: 'a', trigger: 'DEP', allow: true, success: true, warning: true, error: false, parentMustBeNewer: true })
@@ -866,9 +849,8 @@ test('connection position persistence can be retried without saving the rules tw
   state.rejectLayoutSave = true
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('Dependency rules were saved. The layout could not be saved:')
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+  await expect(page.getByRole('alert')).toContainText('Layout unavailable')
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
   state.rejectLayoutSave = false
   await saveChanges(page)
   expect(state.submissions).toHaveLength(1)
@@ -879,14 +861,14 @@ test('connection position persistence can be retried without saving the rules tw
   expect(state.errors).toEqual([])
 })
 
-test('cancel restores the card and existing connections can be edited, removed and discarded', async ({ page }) => {
+test('cancel restores the card and connections can be edited, removed and undone', async ({ page }) => {
   const state = await setup(page)
   const before = await position(node(page, 'child'))
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(await position(node(page, 'child'))).toEqual(before)
   await expect(page.locator('.react-flow__edge')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
   const handle = await node(page, 'child').locator('.workflow-flow-group-icon').boundingBox()
@@ -905,27 +887,26 @@ test('cancel restores the card and existing connections can be edited, removed a
   await expect(edge).toHaveAttribute('aria-label', /error: accept/)
   await expect(edge.locator('.react-flow__edge-textwrapper')).toHaveCount(0)
   expect(await position(node(page, 'child'))).toEqual(manual)
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved')
-  const savedPositions = (await canvasState(page)).positions
+  await saveChanges(page)
   expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ trigger: 'DEP', allow: true, success: false, error: true })
-  await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
-  await edge.locator('.react-flow__edge-interaction').click()
+  await edge.focus()
+  await page.keyboard.press('Enter')
   const beforeRemoval = await canvasState(page)
   await page.getByRole('dialog').getByRole('button', { name: 'Remove connection', exact: true }).click()
   await expect(edge).toHaveCount(0)
   await expect.poll(() => canvasState(page)).toEqual(beforeRemoval)
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(edge).toHaveCount(1)
-  await expect.poll(async () => (await canvasState(page)).positions).toEqual(savedPositions)
+  await expect.poll(async () => (await canvasState(page)).positions).toEqual(beforeRemoval.positions)
   expect((await canvasState(page)).viewport).toEqual(beforeRemoval.viewport)
   await expect(edge).toHaveAttribute('aria-label', /error: accept/)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.errors).toEqual([])
 })
 
 test('duplicates and cycles are rejected; multiple parents and failed saves retain a valid draft', async ({ page }) => {
   const state = await setup(page)
+  state.rejectSave = true
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
   await connect(page, 'child', 'a')
@@ -942,12 +923,10 @@ test('duplicates and cycles are rejected; multiple parents and failed saves reta
   await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
   await expect(page.locator('.react-flow__edge')).toHaveCount(2)
   state.rejectSave = true
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('Configuration changed')
+  await expect(page.getByRole('alert')).toContainText('Configuration unavailable')
   await expect(page.locator('.react-flow__edge')).toHaveCount(2)
   state.rejectSave = false
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved')
+  await saveChanges(page)
   expect(state.submissions[0].rows.filter(row => !row.jobId && row.workflowId === 'child')).toHaveLength(2)
   expect(state.errors).toEqual([])
   await page.screenshot({ path: test.info().outputPath('dependency-canvas.png'), fullPage: true })
@@ -978,8 +957,7 @@ test('the drawn line fixes the parent and new connections use DEP with Allow ena
   await expect(dialog.getByLabel('Allow', { exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
   await expect.poll(() => canvasState(page)).toEqual(before)
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved')
+  await saveChanges(page)
   expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ parentId: 'b', trigger: 'DEP', allow: true })
 })
 
@@ -1016,8 +994,8 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('border-left-color', 'rgb(100, 113, 138)')
       await expect(node(page, 'a').locator('.dependency-workflow-tile')).toHaveCSS('background-color', 'rgb(43, 50, 64)')
       if (source === 'POSTGRES' && outcome === 'unconditional') await page.screenshot({ path: test.info().outputPath('dependency-midpoint-arrow.png'), fullPage: true })
-      await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-      await expect(page.locator('.od-message')).toContainText('saved')
+      await saveChanges(page)
+      await saveChanges(page)
       expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ parentId: 'a', trigger: 'DEP', allow: true, ...flags })
       expect(state.errors).toEqual([])
     })
@@ -1034,7 +1012,7 @@ test('moving an object over another object does not create a dependency', async 
   await page.mouse.up()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.react-flow__edge')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
   expect(state.submissions).toEqual([])
   expect(state.errors).toEqual([])
 })
@@ -1049,7 +1027,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     const select = page.getByRole('dialog').getByRole('combobox', { name: 'Child condition', exact: true })
     await expect(select).toHaveValue('OnSuccessOrWarning')
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+    await saveChanges(page)
     for (const [value, flags, port] of [
       ['OnSuccess', { success: true, warning: false, error: false }, 'success'],
       ['OnSuccessOrWarning', { success: true, warning: true, error: false }, 'success'],
@@ -1060,8 +1038,8 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
       await editConnection(page)
       await select.selectOption(value)
       await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
-      await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-      await expect(page.locator('.od-message')).toContainText('saved')
+      await saveChanges(page)
+      await saveChanges(page)
       const rows = state.submissions.at(-1).rows
       expect(rows.find(row => row.id === 'child')).toMatchObject({ ...flags, parentMustBeNewer: true })
       expect(rows.find(row => row.id === 'child').condition).toBe(value)
@@ -1109,7 +1087,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await page.getByRole('dialog').getByRole('checkbox').check()
     await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
     await expect(path).toHaveCSS('stroke-dasharray', 'none')
-    await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
     expect(state.errors).toEqual([])
   })
@@ -1127,15 +1105,13 @@ test('editing freshness preserves an existing custom outcome combination until a
   await expect(dialog.getByRole('combobox', { name: 'Child condition' })).toHaveValue('custom')
   await dialog.getByRole('checkbox').uncheck()
   await dialog.getByRole('button', { name: 'Apply rules', exact: true }).click()
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved')
+  await saveChanges(page)
   expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ ...flags, parentMustBeNewer: false })
 
   await editConnection(page)
   await page.getByRole('dialog').getByRole('combobox', { name: 'Child condition', exact: true }).selectOption('OnErrorOrWarning')
   await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved')
+  await saveChanges(page)
   expect(state.submissions[1].rows.find(row => row.id === 'child')).toMatchObject({ success: false, warning: true, error: true, parentMustBeNewer: false })
   expect(state.errors).toEqual([])
 })
@@ -1166,7 +1142,7 @@ test('keyboard connection and cancelled or rejected lines preserve the draft and
   await expect(dialog.getByLabel('Allow', { exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(await canvasState(page)).toEqual(before)
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await saveChanges(page)
   expect(state.errors).toEqual([])
 })
 
@@ -1275,7 +1251,7 @@ test('right-click resumes native recovery while new runs are blocked', async ({ 
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('disable and enable apply immediately while keeping unsaved Notes and positions', async ({ page }) => {
+test('disable and enable apply immediately while retaining autosaved Notes and positions', async ({ page }) => {
   const state = await actionFixture(page)
   await addNote(page, 'Keep my layout draft')
   await moveWorkflow(page, 'child', 25, 30)
@@ -1288,27 +1264,29 @@ test('disable and enable apply immediately while keeping unsaved Notes and posit
     await expect(page.locator('.od-message')).toContainText(`Child ${enabled ? 'enabled' : 'disabled'}`)
     expect(state.actions.at(-1)).toEqual({ method: 'PATCH', path: '/api/orchestration/task-engine/configuration/workflows/child', payload: { revision, enabled } })
     await expect(node(page, 'child').locator('.dependency-workflow.is-disabled')).toHaveCount(enabled ? 0 : 1)
-    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
     await expect(page.locator('.dependency-note-text')).toHaveText('Keep my layout draft')
     expect(await canvasState(page)).toEqual(before)
     await expect.poll(() => state.monitorRequests).toBeGreaterThan(revision)
   }
   expect(state.submissions).toEqual([])
-  expect(state.layoutSubmissions).toEqual([])
+  await saveChanges(page)
+  expect(state.layoutSubmissions.at(-1).layout.notes[0].text).toBe('Keep my layout draft')
   expect(state.errors).toEqual([])
 })
 
-test('unsaved connection rules block execution and state changes without saving implicitly', async ({ page }) => {
+test('pending connection autosaves block execution and state changes', async ({ page }) => {
   const state = await actionFixture(page, { run: { status: 'FAILED', recoveryPlan: { cascadeId: 'failed-plan', nodeId: 'failed-node' } } })
+  state.rejectSave = true
   await connect(page, 'child', 'a')
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
   const menu = await workflowMenu(page)
   for (const label of ['Run only this workflow', 'Run with downstream dependencies', 'Recover this workflow', 'Disable workflow']) {
     await expect(menu.getByRole('button', { name: label, exact: true })).toBeDisabled()
-    await expect(menu.getByRole('button', { name: label, exact: true })).toHaveAttribute('title', /Save or discard/)
+    await expect(menu.getByRole('button', { name: label, exact: true })).toHaveAttribute('title', /still saving/)
   }
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect((await workflowMenu(page)).getByRole('button', { name: 'Run only this workflow', exact: true })).toBeEnabled()
   expect(state.actions).toEqual([])
   expect(state.submissions).toEqual([])
@@ -1462,8 +1440,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await page.getByRole('tab', { name: 'Daily load', exact: true }).click()
     await expect(page.locator('.react-flow__node-note')).toHaveCount(1)
     await expect.poll(() => canvasState(page)).toEqual(daily)
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(page.locator('.od-message')).toContainText('saved')
+    await saveChanges(page)
     expect(state.submissions).toEqual([])
     expect(state.layoutSubmissions.at(-1).layout.views[0]).toMatchObject({ name: 'Daily load', workflowIds: ['a', 'child'] })
     expect(Object.keys(state.layoutSubmissions.at(-1).layout.views[0].positions).sort()).toEqual(['a', 'child'])
@@ -1472,17 +1449,17 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await second.getByRole('tab', { name: 'Daily load', exact: true }).click()
     await expect(node(second, 'b')).toHaveCount(0)
     await expect(second.locator('.dependency-note-text')).toHaveText('Daily group')
+    await page.getByRole('button', { name: 'Rename worksheet', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Worksheet name' }).fill('Conflicting name')
     await second.getByRole('button', { name: 'Rename worksheet', exact: true }).click()
     await second.getByRole('textbox', { name: 'Worksheet name' }).fill('Daily renamed')
     await second.getByRole('dialog').getByRole('button', { name: 'Rename worksheet', exact: true }).click()
-    await second.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(second.locator('.od-message')).toContainText('saved')
-    await page.getByRole('button', { name: 'Rename worksheet', exact: true }).click()
-    await page.getByRole('textbox', { name: 'Worksheet name' }).fill('Conflicting name')
+    await saveChanges(second)
     await page.getByRole('dialog').getByRole('button', { name: 'Rename worksheet', exact: true }).click()
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(page.getByRole('alert')).toContainText('shared layout changed')
+    await expect(page.getByRole('alert')).toContainText('Another user changed the same item')
     await expect(page.getByRole('tab', { name: 'Conflicting name', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Use shared changes', exact: true }).click()
+    await expect(page.getByRole('tab', { name: 'Daily renamed', exact: true })).toBeVisible()
     expect(other.submissions).toEqual([])
     expect(state.errors).toEqual([])
     expect(other.errors).toEqual([])
@@ -1493,8 +1470,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     const state = await setup(page, source, linkedViewRows)
     await createView(page, 'Small view')
     await addToView(page, ['Parent A', 'Child'])
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(page.locator('.od-message')).toContainText('saved')
+    await saveChanges(page)
     await node(page, 'child').locator('.workflow-flow-group-icon').click({ button: 'right' })
     await page.getByRole('button', { name: 'Remove workflow from this worksheet', exact: true }).click()
     await expect(node(page, 'child')).toHaveClass(/react-flow__node-reference/)
@@ -1502,7 +1478,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await page.getByRole('tab', { name: 'All workflows', exact: true }).click()
     await expect(node(page, 'child')).toBeVisible()
     await expect(page.locator('.react-flow__edge')).toHaveCount(1)
-    await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await page.getByRole('tab', { name: 'Small view', exact: true }).click()
     await expect(node(page, 'child')).toBeVisible()
     await createView(page, 'Another view')
@@ -1516,8 +1492,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await page.getByRole('dialog').getByRole('button', { name: 'Delete worksheet', exact: true }).click()
     await expect(page.getByRole('tab', { name: 'Small view', exact: true })).toHaveCount(0)
     await expect(node(page, 'child')).toBeVisible()
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(page.locator('.od-message')).toContainText('saved')
+    await saveChanges(page)
     expect(state.layoutSubmissions.at(-1).layout.views).toEqual([])
     expect(state.submissions).toEqual([])
     await page.reload()
@@ -1600,8 +1575,7 @@ test('worksheet tabs retain draft positions, Notes and zoom, constrain connected
   await page.getByRole('combobox', { name: 'Search dependency canvas' }).fill('Parent B')
   await expect(page.getByRole('listbox')).toContainText('No workflows found')
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved')
+  await saveChanges(page)
   expect(state.layoutSubmissions.at(-1).layout.notes[0].text).toEqual('All workflows note')
   expect(state.layoutSubmissions.at(-1).layout.views[0].notes[0].text).toEqual('Daily note')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -1673,8 +1647,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await page.getByRole('button', { name: 'Remove workflow from this worksheet', exact: true }).click()
     await expect(node(page, 'a')).toHaveClass(/react-flow__node-reference/)
     await expect(node(page, 'grandparent')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
-    await saveChanges(page)
+      await saveChanges(page)
     expect(Object.keys(state.layoutSubmissions.at(-1).layout.views[0].positions)).toEqual(['child'])
     await page.reload()
     await page.getByRole('tab', { name: 'Focused worksheet', exact: true }).click()
@@ -1708,7 +1681,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
       await expect(page.getByRole('combobox', { name: 'Search dependency canvas' })).toBeFocused()
     }
     await deleteFromPopup()
-    await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(note.locator('.dependency-note-text')).toHaveText('Worksheet note')
     await deleteFromPopup()
     await saveChanges(page)
@@ -1749,7 +1722,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
       await expect(page.locator('.react-flow__handle.clickconnecting')).toHaveCount(0)
     }
     expect(await canvasState(page)).toEqual(before)
-    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+    await saveChanges(page)
     await success.focus()
     await page.keyboard.press('Enter')
     await expect(success).toHaveClass(/clickconnecting/)
@@ -1767,7 +1740,6 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await expect(dialog).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(state.submissions).toEqual([])
-    expect(state.layoutSubmissions).toEqual([])
     expect(state.errors).toEqual([])
   })
 }
@@ -1827,10 +1799,13 @@ test('dependency bottom panel shows accepted plans and recorded decisions inline
   await createView(page, 'Child worksheet')
   await addToView(page, ['Child'])
   const inspector = await openDependencyPlans(page)
-  await expect(inspector.locator('.dependency-plan-list')).toHaveCount(0)
+  await expect(inspector.locator('.dependency-plan-list')).toBeVisible()
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + executionPlanId)
   const width = (await inspector.locator('.dependency-execution-plans').boundingBox()).width
-  expect((await inspector.locator('.dependency-plan-details').boundingBox()).width).toBeCloseTo(width, 0)
+  const listBox = await inspector.locator('.dependency-plan-list').boundingBox()
+  const detailBox = await inspector.locator('.dependency-plan-details').boundingBox()
+  expect(detailBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1)
+  expect(detailBox.width).toBeLessThan(width)
   await expect(inspector.locator('.dm-plan-header')).toContainText('Configuration revision 7')
   const plan = inspector.getByRole('region', { name: 'Execution plan', exact: true })
   await expect(plan.locator('.run-plan-node > summary').filter({ hasText: 'Parent A snapshot' })).toContainText('SUCCESS')
@@ -1848,7 +1823,7 @@ test('dependency bottom panel shows accepted plans and recorded decisions inline
   await child.locator(':scope > summary').click()
   await child.locator('.run-plan-jobs > summary').click()
   await expect(child).toContainText('Child snapshot saved SQL')
-  expect(state.planReads.some(path => path.includes('workflowId=child') && path.includes('limit=1'))).toBe(true)
+  expect(state.planReads.some(path => path.includes('workflowId=child') && new URL('http://localhost'+path).searchParams.get('limit') === '10')).toBe(true)
   expect(state.planWrites).toEqual([])
   expect(state.actions).toEqual([])
   expect(state.submissions).toEqual([])
@@ -1877,7 +1852,7 @@ test('execution plan selection, expanded nodes and canvas stay stable through li
   await page.clock.runFor(6000)
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + executionPlanId)
   await expect(child).toHaveAttribute('open', '')
-  expect(state.planReads.filter(path => path.split('?')[0].endsWith('/plans')).length).toBe(listReads)
+  expect(state.planReads.filter(path => path.split('?')[0].endsWith('/plans')).length).toBeGreaterThan(listReads)
   expect(await canvasState(page)).toEqual(before)
   const count = state.planReads.length
   await inspector.getByRole('tab', { name: 'Tasks', exact: true }).click()
@@ -1886,14 +1861,14 @@ test('execution plan selection, expanded nodes and canvas stay stable through li
   expect(state.errors).toEqual([])
 })
 
-test('execution plan lookup retries without a sidebar and retains the selected plan through detail errors', async ({ page }) => {
+test('execution plan list retries and retains the selected plan through detail errors', async ({ page }) => {
   const state = await executionPlansFixture(page)
   state.rejectPlans = true
   const inspector = await openDependencyPlans(page)
   await expect(inspector.getByRole('alert')).toContainText('Plans unavailable')
-  await expect(inspector.locator('.dependency-plan-list')).toHaveCount(0)
+  await expect(inspector.locator('.dependency-plan-list')).toBeVisible()
   state.rejectPlans = false
-  await inspector.getByRole('button', { name: 'Retry loading plan', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Retry loading plans', exact: true }).click()
   await expect(inspector.locator('.dm-plan-header')).toContainText('Started from Parent A')
   state.rejectPlanDetail = true
   await page.clock.runFor(2500)
@@ -1921,7 +1896,8 @@ test('switching workflows ignores a late plan response and plan controls fit on 
   await expect(next.locator('.run-plan')).toContainText('Parent B snapshot')
   await expect(next.locator('.run-plan')).not.toContainText('Child snapshot')
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(next.locator('.dependency-plan-list')).toHaveCount(0)
+  await expect(next.locator('.dependency-plan-list')).toBeVisible()
+  await next.locator('.dm-plan-id').scrollIntoViewIfNeeded()
   await expect(next.locator('.dm-plan-id')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: test.info().outputPath('dependency-execution-plans-mobile.png'), fullPage: true })
@@ -2011,17 +1987,17 @@ test('Tasks shows one job row per active execution plan with independent statuse
   expect(state.errors).toEqual([])
 })
 
-test('Tasks execution plan ID shows job info with a link to the exact selected plan', async ({ page }) => {
+test('Tasks execution plan link opens the exact plan beside its history list', async ({ page }) => {
   const { state, inspector } = await activeTaskPlansFixture(page)
-  await inspector.locator(`tr[data-plan-id="${completedPlanId}"]`).locator('td').nth(4).click()
+  await inspector.locator(`tr[data-plan-id="${completedPlanId}"]`).getByRole('button', { name: 'Assigned job', exact: true }).click()
   await expect(inspector.getByRole('complementary', { name: 'Job details for Assigned job', exact: true })).toBeVisible()
   await expect(inspector.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await inspector.getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
+  await inspector.locator('.dependency-task-list').getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
   await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + completedPlanId)
   await expect(inspector.locator('.run-plan')).toContainText('Original Child name')
-  await expect(inspector.locator('.dependency-plan-list')).toHaveCount(0)
-  expect(state.planReads.filter(path => path.split('?')[0].endsWith('/plans'))).toEqual([])
+  await expect(inspector.locator('.dependency-plan-list')).toBeVisible()
+  expect(state.planReads.some(path => path.includes('workflowId=child'))).toBe(true)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.planWrites).toEqual([])
   expect(state.actions).toEqual([])
@@ -2312,7 +2288,6 @@ test('completed plans leave the workflow markers but remain accessible with reco
   await history.getByRole('button', { name: 'Decision history for plan 1', exact: true }).click()
   await expect(inspector.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(inspector.locator('.dm-decision-table')).toContainText('Parent result is too old')
-  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
   await history.getByRole('combobox', { name: 'Plan status', exact: true }).selectOption('ACTIVE')
   await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toHaveCount(0)
   await expect(history.getByRole('button', { name: 'Open plan 2', exact: true })).toBeVisible()
@@ -2326,26 +2301,170 @@ test('completed plans leave the workflow markers but remain accessible with reco
   expect(state.errors).toEqual([])
 })
 
-test('global plan history pages through saved plans and opens historical decisions after a page reload', async ({ page }) => {
+test('workflow plan history pages through saved plans and opens historical decisions after a page reload', async ({ page }) => {
   const state = await coloredPlansFixture(page)
   state.plans.push(...Array.from({ length: 22 }, (_, index) => ({ ...state.plans[1], id: 'older-' + index,
     planNumber: 20 + index, name: 'Historical plan ' + index, status: 'SUCCESS', active: false })))
-  await page.getByRole('button', { name: 'Plan history', exact: true }).click()
-  const history = page.getByRole('dialog', { name: 'Plan history', exact: true })
-  await expect(history.getByRole('button', { name: 'Open plan 3', exact: true })).toBeVisible()
+  let inspector = await openDependencyPlans(page)
+  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
+  let history = inspector.getByRole('region', { name: 'Plan history', exact: true })
+  await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toBeVisible()
   await expect(history.getByRole('button', { name: 'Open plan 41', exact: true })).toHaveCount(0)
   await history.getByRole('button', { name: 'Older plans', exact: true }).click()
   await expect(history.getByRole('button', { name: 'Open plan 41', exact: true })).toBeVisible()
   await history.getByRole('button', { name: 'Decision history for plan 41', exact: true }).click()
-  await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
-  await expect(history.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(history.locator('.dm-decision-table')).toContainText('Parent result is too old')
-  await history.getByRole('button', { name: 'Close plan history', exact: true }).click()
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 41')
+  await expect(inspector.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(inspector.locator('.dm-decision-table')).toContainText('Parent result is too old')
   await page.reload()
-  await page.getByRole('button', { name: 'Plan history', exact: true }).click()
+  inspector = await openDependencyPlans(page)
+  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
+  history = inspector.getByRole('region', { name: 'Plan history', exact: true })
   await history.getByRole('button', { name: 'Older plans', exact: true }).click()
   await history.getByRole('button', { name: 'Open plan 41', exact: true }).click()
-  await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 41')
   expect(state.planWrites).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+
+test('Execution plans lists the latest ten workflow plans with dates and outcomes and opens selections on the right', async ({ page }) => {
+  const state = await executionPlansFixture(page)
+  state.plans[0].planNumber = 20
+  state.plans[1].planNumber = 19
+  state.plans.splice(2, 0, ...Array.from({ length: 10 }, (_, index) => ({ ...state.plans[1],
+    id: 'completed-' + index, planNumber: 18 - index, status: index === 0 ? 'FAILED' : 'SUCCESS' })))
+  const inspector = await openDependencyPlans(page)
+  const list = inspector.locator('.dependency-plan-list')
+  const rows = list.locator('.dependency-recent-plans tbody tr')
+  await expect(rows).toHaveCount(10)
+  await expect(rows.first()).toContainText('Plan 20')
+  await expect(rows.last()).toContainText('Plan 11')
+  await expect(rows.nth(1)).toContainText('2026-12-13 10:00:00')
+  await expect(rows.nth(1)).toContainText('2026-12-13 10:05:00')
+  await expect(rows.nth(2)).toContainText('FAILED')
+  await expect(list).not.toContainText('Parent B only')
+  await list.getByRole('button', { name: 'Open plan 18', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 18')
+  await expect(list.getByRole('button', { name: 'Open plan 18', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const left = await list.boundingBox(), right = await inspector.locator('.dependency-plan-details').boundingBox()
+  expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 1)
+  state.plans.unshift({ ...state.plans[0], id: 'newest-plan', planNumber: 21 })
+  await page.clock.runFor(5500)
+  await expect(rows.first()).toContainText('Plan 21')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 18')
+  await page.screenshot({ path: test.info().outputPath('latest-ten-plans.png'), fullPage: true })
+  expect(state.planWrites).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('Tasks retains the completed job plan when its workflow has no active plans', async ({ page }) => {
+  const state = await executionPlansFixture(page)
+  state.plans[1].planNumber = 19
+  state.monitorRows = [{ WORKFLOW_ID: 'child', requests: [], planning: { status: 'NO PLAN' },
+    jobs: [{ JOB_ID: 'job', run: { status: 'SUCCESS', runId: 'finished-job-run', cascadeId: completedPlanId, planNumber: 19 } }] }]
+  await page.clock.runFor(2100)
+  await node(page, 'child').locator('.dependency-workflow-tile').click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  const row = inspector.locator('.dependency-task-list tbody tr')
+  await expect(row.locator('td').nth(3)).toContainText('SUCCESS')
+  await expect(row.locator('td').nth(4)).toHaveText('Plan 19')
+  await row.getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 19')
+  await expect(inspector.locator('.run-plan')).toContainText('Original Child name')
+  await inspector.getByRole('tab', { name: 'Tasks', exact: true }).click()
+  state.monitorRows[0].jobs[0].run = { status: 'NO RUN' }
+  await page.clock.runFor(2100)
+  await expect(row.locator('td').nth(4)).toHaveText('—')
+  expect(state.planWrites).toEqual([])
+  expect(state.actions).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+
+const autoSaved = page => expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved')
+for (const source of ['POSTGRES', 'SNOWFLAKE']) {
+  test(`live dependency configuration autosaves moves and undo without changing rules in ${source}`, async ({ page }) => {
+    const state = await setup(page, source)
+    const before = await canvasState(page)
+    await expect(page.getByRole('button', { name: 'Undo', exact: false })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0)
+    await moveWorkflow(page, 'a', 65, 20)
+    await expect.poll(() => state.layoutSubmissions.length).toBe(1)
+    await autoSaved(page)
+    expect((await canvasState(page)).viewport).toEqual(before.viewport)
+    await page.getByRole('button', { name: 'Undo', exact: false }).click()
+    await expect.poll(() => state.layoutSubmissions.length).toBe(2)
+    await autoSaved(page)
+    expect((await canvasState(page)).positions).toEqual(before.positions)
+    expect((await canvasState(page)).viewport).toEqual(before.viewport)
+    await expect(page.getByRole('button', { name: 'Undo', exact: false })).toBeDisabled()
+    expect(state.submissions).toEqual([])
+    expect(state.errors).toEqual([])
+  })
+}
+
+test('live dependency configuration shares edits across users and undo preserves the other user’s work and camera', async ({ page, browser }) => {
+  const shared = { layouts: {}, live: true }
+  const alice = await setup(page, 'POSTGRES', initialRows, shared, { revision: 1 })
+  const context = await browser.newContext({ viewport: { width: 1680, height: 1120 } })
+  const bobPage = await context.newPage()
+  try {
+    const bob = await setup(bobPage, 'POSTGRES', initialRows, shared, { revision: 1 })
+    const before = await canvasState(page)
+    await node(bobPage, 'child').locator('.dependency-workflow-tile').click()
+    const inspector = bobPage.getByRole('region', { name: 'Details for Child', exact: true })
+    const bobCamera = (await canvasState(bobPage)).viewport
+    await moveWorkflow(page, 'a', 55, 20)
+    await expect.poll(() => alice.layoutSubmissions.length).toBe(1)
+    const moved = (await canvasState(page)).positions.a
+    await expect.poll(async () => (await canvasState(bobPage)).positions.a).toEqual(moved)
+    await expect(inspector).toBeVisible()
+    expect((await canvasState(bobPage)).viewport).toEqual(bobCamera)
+    await addNote(bobPage, 'Bob shared note', 'Green')
+    await expect.poll(() => bob.layoutSubmissions.length).toBe(1)
+    await expect(page.locator('.dependency-note-text')).toHaveText('Bob shared note')
+    await page.getByRole('button', { name: 'Undo', exact: false }).click()
+    await autoSaved(page)
+    await expect.poll(async () => (await canvasState(page)).positions.a).toEqual(before.positions.a)
+    await expect(page.locator('.dependency-note-text')).toHaveText('Bob shared note')
+    await expect.poll(async () => (await canvasState(bobPage)).positions.a).toEqual(before.positions.a)
+    expect(shared.layouts.POSTGRES.layout.notes[0].text).toBe('Bob shared note')
+    expect(alice.errors).toEqual([]); expect(bob.errors).toEqual([])
+  } finally { await context.close() }
+})
+
+test('live dependency configuration automatically shares connection rules and undo is saved', async ({ page, browser }) => {
+  const shared = { layouts: {}, live: true }
+  const alice = await setup(page, 'POSTGRES', initialRows, shared, { revision: 1 })
+  const context = await browser.newContext({ viewport: { width: 1680, height: 1120 } })
+  const bobPage = await context.newPage()
+  try {
+    const bob = await setup(bobPage, 'POSTGRES', initialRows, shared, { revision: 1 })
+    await connect(page, 'child', 'a')
+    await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
+    await expect.poll(() => alice.submissions.length).toBe(1)
+    await autoSaved(page)
+    await expect(bobPage.locator('.react-flow__edge[data-id="child"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Undo', exact: false }).click()
+    await expect.poll(() => alice.submissions.length).toBe(2)
+    await expect(bobPage.locator('.react-flow__edge[data-id="child"]')).toHaveCount(0)
+    expect(bob.submissions).toEqual([])
+    expect(alice.errors).toEqual([]); expect(bob.errors).toEqual([])
+  } finally { await context.close() }
+})
+
+test('live dependency configuration retains edits through an autosave failure and retries', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  state.rejectLayoutSave = true
+  await addNote(page, 'Must survive failure', 'Yellow')
+  // Repeated revision rejection leaves the edit visible without overwriting shared data.
+  await expect(page.locator('.dependency-note-text')).toHaveText('Must survive failure')
+  state.rejectLayoutSave = false
+  await expect.poll(() => state.layoutSubmissions.length).toBe(1)
+  await autoSaved(page)
+  await page.reload()
+  await expect(page.locator('.dependency-note-text')).toHaveText('Must survive failure')
   expect(state.errors).toEqual([])
 })

@@ -13,6 +13,7 @@ async function setup(page) {
   const state = { submissions: [], errors: [], rejectSave: false }
   let configuration = { ok: true, source: 'DEV', rows: structuredClone(initialRows), jobs: [], workflows: [], revision: 'r0' }
   page.on('pageerror', error => state.errors.push(error.message))
+  let visual = { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
@@ -20,13 +21,16 @@ async function setup(page) {
     if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
     if (path === '/api/orchestration/configuration') {
       if (request.method() === 'PUT') {
-        if (state.rejectSave) return route.fulfill({ status: 409, json: { ok: false, error: 'Configuration changed since loading.' } })
+        if (state.rejectSave) return route.fulfill({ status: 503, json: { ok: false, error: 'Configuration unavailable' } })
         state.submissions.push(request.postDataJSON())
         configuration = { ...configuration, rows: state.submissions.at(-1).rows, revision: `r${state.submissions.length}` }
       }
       body = configuration
     }
-    if (path === '/api/orchestration/configuration/layout') body = { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
+    if (path === '/api/orchestration/configuration/layout') {
+      if (request.method() === 'PUT') visual = { ok: true, revision: visual.revision + 1, layout: request.postDataJSON().layout }
+      body = visual
+    }
     await route.fulfill({ json: body })
   })
   await page.goto('/?page=orchestrationDependencies')
@@ -55,9 +59,8 @@ test('add parents with all conditions, save, reload, and remove parents while re
   await confirmConnection(page)
   await expect(page.locator('.react-flow__edge')).toHaveCount(1)
   expect(state.submissions).toHaveLength(0)
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved to Snowflake')
-  expect(state.submissions[0].rows.find(row => row.id === 'wf3')).toMatchObject({
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
+    expect(state.submissions[0].rows.find(row => row.id === 'wf3')).toMatchObject({
     parentId: 'wf1', trigger: 'DEP', success: true, warning: true, error: false, parentMustBeNewer: true, sql: 'SELECT TRUE', allow: true
   })
 
@@ -65,9 +68,8 @@ test('add parents with all conditions, save, reload, and remove parents while re
   await expect(dialog.locator('.od-parent-summary')).toContainText('Parent A')
   await dialog.getByLabel("Parent must be newer than the child's last start").uncheck()
   await confirmConnection(page)
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved to Snowflake')
-  const links = state.submissions[1].rows.filter(row => !row.jobId && row.workflowId === 'wf3')
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
+    const links = state.submissions[1].rows.filter(row => !row.jobId && row.workflowId === 'wf3')
   expect(links).toHaveLength(2)
   expect(links[1].id).toMatch(/^[0-9a-f-]{36}$/)
   expect(links[1]).toMatchObject({ parentId: 'wf2', sql: '', allow: true, parentMustBeNewer: false })
@@ -79,16 +81,14 @@ test('add parents with all conditions, save, reload, and remove parents while re
   await page.keyboard.press('Enter')
   await page.getByRole('dialog').getByRole('button', { name: 'Remove connection', exact: true }).click()
   await expect(page.locator('.od-errors')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved to Snowflake')
-  expect(state.submissions[2].revision).toBe('r2')
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
+    expect(state.submissions[2].revision).toBe('r2')
   expect(state.submissions[2].rows.find(row => row.id === 'wf3')).toMatchObject({ parentId: 'wf2', parentMustBeNewer: false })
   await page.locator('.react-flow__edge[data-id="wf3"]').focus()
   await page.keyboard.press('Enter')
   await page.getByRole('dialog').getByRole('button', { name: 'Remove connection', exact: true }).click()
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved to Snowflake')
-  expect(state.submissions[3].rows.find(row => row.id === 'wf3')).toEqual(initialRows[2])
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
+    expect(state.submissions[3].rows.find(row => row.id === 'wf3')).toEqual(initialRows[2])
   for (const submission of state.submissions) expect(submission.rows.filter(row => row.jobId)).toEqual([initialRows[3]])
   await expect(page.locator('.dependency-canvas')).not.toContainText('Assigned job')
   expect(state.errors).toEqual([])
@@ -98,21 +98,20 @@ test('cancel and discard restore saved rules; failed saves retain the draft and 
   const state = await setup(page)
   let dialog = await addParent(page, 'wf1')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved')
   dialog = await addParent(page, 'wf1')
   await confirmConnection(page)
   state.rejectSave = true
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('Configuration changed')
+  await expect(page.getByRole('alert')).toContainText('Configuration unavailable')
   await expect(page.locator('.react-flow__edge')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.locator('.react-flow__edge')).toHaveCount(0)
   dialog = await addParent(page, 'wf1')
   await confirmConnection(page)
-  await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
+  await page.getByRole('button', { name: 'Fit View', exact: true }).click()
   const source = page.locator('.react-flow__node[data-id="wf3"] [data-handleid="out-success"]')
   const target = page.locator('.react-flow__node[data-id="wf1"] [data-handleid="in-input"]')
-  // Arrange queues a fitView after updating the node positions. Wait for its
+  // Fit View updates the camera. Wait for its
   // render frames before collecting coordinates for the pointer gesture.
   await page.locator('.dependency-canvas').evaluate(canvas => new Promise(resolve => {
     let previous = '', stable = 0

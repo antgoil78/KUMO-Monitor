@@ -233,6 +233,7 @@ class Monitor:
                 start=a['native_started_at'] if a else None,end=a['ended_at'] if a else None,requestedAt=row['requested_at'],
                 message=(a['error'] or a['cleanup_error'] or '') if a else 'Disabled in this execution' if not enabled else message,
                 queryId=a['query_id'] if a else None,cleanupState=a['cleanup_state'] if a else 'NONE',
+                cascadeId=root['cascadeId'],planNumber=root['planNumber'],combinedExecution=root['combinedExecution'],
                 parentExecutionId=str(parent['id']) if parent else root_id,source='POSTGRES',mode=root['mode']))
             retained=definition.get('retainedJobs',{}).get(job['key'])
             if retained:
@@ -245,7 +246,7 @@ class Monitor:
     def results(self,conn):
         """Latest finished executions; pending/ambiguous attempts never erase results."""
         identity="COALESCE(c.snapshot->'workflowIds'->>n.node_key,g.source->'workflows'->>n.node_key,n.node_key)"
-        origin="c.snapshot->>'trigger' AS plan_trigger,c.snapshot->>'requestedWorkflowId' AS requested_workflow_id,c.snapshot->>'executionKind' AS execution_kind"
+        origin="c.id AS cascade_id,c.plan_number,c.snapshot->>'trigger' AS plan_trigger,c.snapshot->>'requestedWorkflowId' AS requested_workflow_id,c.snapshot->>'executionKind' AS execution_kind"
         joins='''FROM kumo_task_engine.cascade_nodes n
             JOIN kumo_task_engine.cascades c ON c.id=n.cascade_id
             JOIN kumo_task_engine.dependency_graphs g ON g.id=c.graph_id
@@ -265,7 +266,8 @@ class Monitor:
             # never to downstream workflows or a newer, unrelated request.
             trigger=(row['plan_trigger'] or 'POSTGRES') if row['requested_workflow_id']==row['workflow_id'] else 'PARENT' if row['requested_workflow_id'] else 'POSTGRES'
             return dict(status=row['state'],runId=str(row['node_id']),executionId=str(row.get('attempt_id',row['node_id'])),
-                start=row['started_at'],end=row['ended_at'],triggerSource=trigger,mode=row['execution_kind'] or 'WORKFLOW')
+                start=row['started_at'],end=row['ended_at'],triggerSource=trigger,mode=row['execution_kind'] or 'WORKFLOW',
+                cascadeId=str(row['cascade_id']),planNumber=row['plan_number'])
         return ({r['workflow_id']:result(r) for r in workflows},
                 {(r['workflow_id'],r['job_key']):result(r) for r in jobs})
 

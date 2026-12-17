@@ -10,6 +10,8 @@
 .od-remove { padding: 7px 9px; border: 1px solid #57333b; border-radius: 4px; background: transparent; color: #ef8991; font-size: 11px; cursor: pointer; }
 .od-remove:hover { background: #33232b; border-color: #93515f; }
 .od-message, .od-errors { padding: 10px 14px; border: 1px solid #35445b; border-radius: 4px; background: #151b25; color: #a6bdd9; font-size: 12px; line-height: 1.5; }
+.dependency-save-status { align-self: center; color: #67b99b; font-size: 12px; white-space: nowrap; }
+.dependency-save-status.is-error { color: #efadb3; }
 .od-errors { border-color: #6e3c45; color: #efadb3; background: #261b22; }
 .od-errors ul { margin: 7px 0 0; padding-left: 18px; }
 .od-history { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }

@@ -10,8 +10,8 @@ test('execution scopes have independent availability and configuration changes m
   const downstream = dependencyActions({ ...context, workflow: { ...workflow, canRunWithChildren: false, runWithChildrenUnavailable: 'Child has no jobs' } })
   assert.equal(downstream.runOnly, '')
   assert.equal(downstream.runDownstream, 'Child has no jobs')
-  for (const reason of Object.values(dependencyActions({ ...context, rulesDirty: true }))) assert.match(reason, /Save or discard/)
-  for (const reason of Object.values(dependencyActions({ ...context, monitorRevision: 4 }))) assert.match(reason, /Configuration changed/)
+  for (const reason of Object.values(dependencyActions({ ...context, rulesDirty: true }))) assert.match(reason, /still saving/)
+  for (const reason of Object.values(dependencyActions({ ...context, monitorRevision: 4 }))) assert.match(reason, /latest configuration/)
 })
 
 test('execution controls, disabled workflows and busy neighbours block runs while state remains editable', () => {

@@ -479,6 +479,9 @@ class PostgresMonitorTests(unittest.TestCase):
         self.complete(group,'WF1');DependencyWorker(self.store).step()
         row=next(w for w in self.monitor.payload()['rows'] if w['WORKFLOW_NAME']=='WF1')
         self.assertEqual(row['lastResult']['status'],'SUCCESS');self.assertEqual(row['planning']['status'],'NO PLAN')
+        self.assertEqual(row['jobs'][0]['run']['cascadeId'],group)
+        self.assertEqual(row['jobs'][0]['run']['planNumber'],row['execution']['planNumber'])
+        self.assertEqual(row['jobs'][0]['lastResult']['cascadeId'],group)
 
     def test_cancellation_before_native_start_does_not_erase_a_completed_result(self):
         self.finish()
