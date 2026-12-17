@@ -1,0 +1,71 @@
+{
+  "environment": "DEV",
+  "service": "KUMO_DEV.MONITOR_APP.KUMO_MONITOR_SERVICE",
+  "sourceCommit": "b8fc1c1e44e9d08841807898ba8e198a8f96585b",
+  "version": "build-285-1-b8fc1c1e44e9",
+  "image": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-285-1-b8fc1c1e44e9",
+  "digest": "sha256:45153c03d7009a1a77dabb0b4e2c7a9176ab5174a59a226fef869a7bcd91e2fe",
+  "pullRequest": "https://github.com/antgoil78/KUMO-Monitor/pull/41",
+  "imageBuild": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/50014133369",
+  "continuousIntegration": "https://github.com/antgoil78/KUMO-Monitor/actions/runs/50012379517",
+  "previousImage": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-282-1-2520625d6029",
+  "promoteQueryId": "01c92094-030c-4205-0004-a4f209204916",
+  "deployedAt": "2026-12-17T08:52:04.038851+00:00",
+  "serviceConfigurationPreserved": true,
+  "postgresServicePreserved": true,
+  "migrationRequired": false,
+  "postgresMigrations": [],
+  "verifiedAt": "2026-12-17T08:54:03.225837+00:00",
+  "verification": {
+    "ok": true,
+    "version": "build-285-1-b8fc1c1e44e9",
+    "buildSha": "b8fc1c1e44e9d08841807898ba8e198a8f96585b",
+    "readiness": {
+      "configuration": true,
+      "database": true,
+      "scheduler": true,
+      "schema": true,
+      "worker": true
+    },
+    "checks": {
+      "image": true,
+      "commit": true,
+      "environment": true,
+      "postgresEngine": true,
+      "readiness": true,
+      "planUI": true,
+      "liveAutosaveUI": true,
+      "recentPlansUI": true,
+      "arrangeButtonRemoved": true,
+      "liveConfigurationRead": true,
+      "sharedLayoutRead": true,
+      "completedJobPlanLinks": true,
+      "workflowNames18px": true,
+      "darkWorkflowContrast": true,
+      "largerWorkflows": true,
+      "savedPlans": true,
+      "combinedExecutionMetadata": true
+    }
+  },
+  "runtimeStatus": {
+    "status": "RUNNING",
+    "upgrading": "false",
+    "containers": [
+      {
+        "container_name": "monitor",
+        "status": "READY",
+        "image_name": "vymkbmw-ov24823.registry.snowflakecomputing.com/kumo_shared/monitor_app/monitor_repository/kumo-monitor:build-285-1-b8fc1c1e44e9",
+        "image_digest": "sha256:45153c03d7009a1a77dabb0b4e2c7a9176ab5174a59a226fef869a7bcd91e2fe",
+        "restart_count": 0
+      }
+    ]
+  },
+  "smokeServicesRemoved": true,
+  "testing": {
+    "backend": 768,
+    "expectedFailures": 2,
+    "frontendUnit": 95,
+    "browser": 234
+  },
+  "endpoint": "https://mnztue-vymkbmw-ov24823.snowflakecomputing.app"
+}
