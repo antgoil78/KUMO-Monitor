@@ -2492,18 +2492,14 @@ test('successful workflow queue notifications expire after five seconds', async 
   expect(state.errors).toEqual([])
 })
 
-test('a JSON refresh error survives automatic recovery and initial canvas loading until dismissed', async ({ page }) => {
+test('a transient JSON refresh failure recovers silently during initial canvas loading', async ({ page }) => {
   const state = await setup(page, 'POSTGRES', initialRows, null, { invalidLayoutReads: 1 })
   const notice = page.getByRole('alert').filter({ hasText: 'Expected JSON from /api/orchestration/task-engine/configuration/layout (HTTP 502)' })
-  await expect(notice).toBeVisible()
+  await expect(notice).toHaveCount(0)
   await autoSaved(page)
   await expect(node(page, 'child')).toBeVisible()
   await page.clock.install()
   await page.clock.runFor(6500)
-  await expect(notice).toBeVisible()
-  await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await page.clock.runFor(3500)
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(state.submissions).toEqual([])
   expect(state.layoutSubmissions).toEqual([])
@@ -2528,18 +2524,32 @@ test('autosave errors stay visible after retry succeeds until dismissed with X',
 })
 
 
-test('an interrupted SPCS connection has a clear retained error and reconnects automatically', async ({ page }) => {
+test('an interrupted SPCS connection retries five times before showing a retained error', async ({ page }) => {
   const state = await setup(page, 'POSTGRES')
-  let unavailable = true
+  await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-12-17T12:00:01Z'))
+  let unavailable = true, attempts = 0
   await page.route('**/api/orchestration/task-engine/configuration', async route => {
-    if (unavailable && route.request().method() === 'GET') return route.fulfill({ status: 503, contentType: 'text/plain', body: 'upstream connect error or disconnect/reset before headers. reset reason: connection termination' })
+    if (unavailable && route.request().method() === 'GET') {
+      attempts++
+      return route.fulfill({ status: 503, contentType: 'text/plain', body: 'upstream connect error or disconnect/reset before headers. reset reason: connection termination' })
+    }
     return route.fallback()
   })
   const notice = page.getByRole('alert').filter({ hasText: 'Service connection interrupted (HTTP 503)' })
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await page.clock.runFor(3000)
+    await expect.poll(() => attempts).toBe(attempt)
+    await expect(notice).toHaveCount(0)
+    await expect(node(page, 'child')).toBeVisible()
+  }
+  await page.clock.runFor(3000)
+  await expect.poll(() => attempts).toBe(6)
   await expect(notice).toBeVisible()
   await expect(notice).toContainText('/api/orchestration/task-engine/configuration')
   await expect(notice).not.toContainText('Expected JSON')
   unavailable = false
+  await page.clock.runFor(3000)
   await autoSaved(page)
   await expect(notice).toBeVisible()
   await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()

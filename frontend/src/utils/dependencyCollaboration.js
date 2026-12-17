@@ -75,6 +75,7 @@ export class DependencySession {
   constructor(api, notify = () => {}) {
     this.api = api; this.notify = notify; this.history = []; this.ruleIds = new Map(); this.loading = true; this.saving = false
     this.error = ''; this.syncError = ''; this.conflicts = []; this.layoutVersion = 0; this.alive = true
+    this.syncFailures = 0; this.syncRetryAt = 0
   }
   emit() { if (this.alive) this.notify(this.snapshot()) }
   snapshot() {
@@ -94,16 +95,24 @@ export class DependencySession {
     const layoutChanged = !!this.doc && !same(this.doc.layout, merged.value.layout)
     this.catalog = catalog; this.visual = visual; this.base = next; this.doc = merged.value
     this.conflicts = merged.conflicts
+    this.syncFailures = 0; this.syncRetryAt = 0; this.syncError = ''
     if (layoutChanged) this.layoutVersion++
   }
   async refresh(canApply = () => true) {
-    if (this.inFlight || !canApply() || this.conflicts.length) return
+    if (this.inFlight || !canApply() || this.conflicts.length || Date.now() < this.syncRetryAt) return
     this.inFlight = true
     try {
       const [catalog, visual] = await Promise.all([this.api.orchestrationConfiguration(), this.api.dependencyLayout()])
       if (!this.alive || !canApply()) return
-      this.receive(catalog, visual); this.syncError = ''; this.loading = false
-    } catch (error) { if (this.alive) { this.syncError = error.message; this.loading = false } }
+      this.receive(catalog, visual); this.loading = false
+    } catch (error) {
+      if (this.alive) {
+        // The initial failure gets five silent retries, three seconds apart.
+        this.syncFailures++; this.syncRetryAt = Date.now() + 3000
+        if (this.syncFailures > 5) this.syncError = error.message
+        this.loading = !this.catalog && this.syncFailures <= 5
+      }
+    }
     finally { this.inFlight = false; this.emit() }
   }
   edit(next, label) {
