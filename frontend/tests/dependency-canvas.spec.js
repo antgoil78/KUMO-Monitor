@@ -120,6 +120,9 @@ async function moveWorkflow(page, id, x = 70, y = 35) {
 }
 
 async function saveChanges(page) {
+  // Canvas edits reach the shared document in an effect after React Flow paints.
+  // Let that report settle before accepting a status left over from the last save.
+  await page.locator('.dependency-canvas').evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
 }
 
@@ -886,7 +889,8 @@ test('cancel restores the card and connections can be edited, removed and undone
   expect(await position(node(page, 'child'))).toEqual(manual)
   await saveChanges(page)
   expect(state.submissions[0].rows.find(row => row.id === 'child')).toMatchObject({ trigger: 'DEP', allow: true, success: false, error: true })
-  await edge.locator('.react-flow__edge-interaction').click()
+  await edge.focus()
+  await page.keyboard.press('Enter')
   const beforeRemoval = await canvasState(page)
   await page.getByRole('dialog').getByRole('button', { name: 'Remove connection', exact: true }).click()
   await expect(edge).toHaveCount(0)
