@@ -86,7 +86,7 @@ test('failed refresh keeps loaded history, retries it, and a new range clears it
   await expect(page.locator(`[data-execution-id="${timeline.older.executionId}"]`)).toHaveCount(0)
 })
 
-test('dependency drafts require confirmation before sidebar navigation and guard reloads', async ({ page, timeline }) => {
+test('dependency changes still saving guard navigation and reloads', async ({ page, timeline }) => {
   const root = { jobId: null, trigger: null, parentId: null, success: null, warning: null, error: null, sql: '', allow: true, parentMustBeNewer: false }
   await page.route('**/api/orchestration/configuration/layout', route => route.fulfill({ json: { ok: true, revision: 0, layout: { positions: {}, notes: [] } } }))
   await page.route('**/api/orchestration/configuration', route => route.fulfill({ json: { ok: true, source: 'Validation', revision: 'r1', workflows: [], rows: [
@@ -101,7 +101,7 @@ test('dependency drafts require confirmation before sidebar navigation and guard
     await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
   }
   await markDraft()
-  const save = page.getByRole('button', { name: 'Save changes', exact: true })
+  const save = page.getByRole('button', { name: 'Undo', exact: true })
   await expect(save).toBeEnabled()
   const beforeUnloadPrevented = () => page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true })
@@ -110,13 +110,13 @@ test('dependency drafts require confirmation before sidebar navigation and guard
   })
   expect(await beforeUnloadPrevented()).toBe(true)
   const cancelled = page.waitForEvent('dialog').then(async dialog => {
-    expect(dialog.message()).toContain('unsaved dependency changes')
+    expect(dialog.message()).toContain('have not finished saving')
     await dialog.dismiss()
   })
   await page.getByRole('button', { name: 'Monitor', exact: true }).click()
   await cancelled
   await expect(save).toBeEnabled()
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   expect(await beforeUnloadPrevented()).toBe(false)
   await markDraft()
   const accepted = page.waitForEvent('dialog').then(dialog => dialog.accept())

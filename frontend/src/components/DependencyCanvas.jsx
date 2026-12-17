@@ -152,7 +152,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   const noteSnapshot = serializeNotes(nodes)
   const dragging = nodes.some(node => node.dragging || node.resizing)
   useEffect(() => {
-    // Keep visual edits in the page draft until the shared Save changes action.
+    // Publish a completed gesture; autosave must never persist half a drag.
     if (dragging) return
     const first = firstLayout.current
     firstLayout.current = false

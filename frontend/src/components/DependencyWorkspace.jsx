@@ -73,6 +73,13 @@ export default forwardRef(function DependencyWorkspace({ initialLayout, onLayout
     if (activeId !== ALL && !restoredView) setActiveId(ALL)
     else canvas.current?.restoreLayout(restoredView || restored, clean)
     setDialog(null); setSelectedId(null)
+  }, syncLayout(value) {
+    // Shared edits must retain the camera, selected workflow and inspector.
+    const restored = workspace(value)
+    latest.current = restored; setDraft(restored); initializedAll.current = true
+    const view = restored.views.find(item => item.id === activeId)
+    if (activeId !== ALL && !view) { setActiveId(ALL); setSelectedId(null) }
+    else canvas.current?.restoreLayout(view || restored, true)
   } }), [activeId])
   const canvasChanged = useCallback((value, _first, baseline) => {
     const current = latest.current

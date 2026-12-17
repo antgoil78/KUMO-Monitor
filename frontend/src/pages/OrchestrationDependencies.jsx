@@ -5,6 +5,7 @@ import { useConfigurationSource } from '../components/ConfigurationSource.jsx'
 import DependencyWorkspace from '../components/DependencyWorkspace.jsx'
 import { PlanHistoryDialog } from '../components/PlanHistory.jsx'
 import Dialog from '../components/DependencyDialog.jsx'
+import useLiveDependencies from '../utils/useLiveDependencies.js'
 import useOrchestrationMonitor, { applySubmission } from '../utils/useOrchestrationMonitor.js'
 import { dependencyActions } from '../utils/dependencyActions.js'
 import { addWorkflowParent, dependencyCondition, dependencyConditions, dependencyRequestRows, removeWorkflowParent, validateConfiguration, workflowParentIssue } from '../utils/orchestrationDependencies.js'
@@ -40,7 +41,7 @@ function ConnectionDialog({ trial, workflow, rows, parentId = '', rule = null, i
       <label>SQL condition<textarea rows={4} disabled={trial} value={draft.sql} onChange={event => update(draft.id, 'sql', event.target.value)} placeholder="Optional · SELECT TRUE" spellCheck={false} /></label>
       <p className="od-help">Optional SQL is checked after the parent rules pass and must return one Boolean value.</p>
       {issue && <p className="od-form-error" role="alert">{issue}</p>}
-      <p className="od-help">These rules apply to this parent → child connection. Save changes on the page to apply your draft.</p>
+      <p className="od-help">These rules apply to this parent → child connection and save automatically when applied.</p>
       <div className="od-dialog-actions">{rule && <button className="od-remove" type="button" onClick={onRemove}>Remove connection</button>}<button className="button" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={!draft.parentId || Boolean(issue)}>{rule ? 'Apply rules' : 'Add connection'}</button></div>
     </form>
   </Dialog>
@@ -52,12 +53,6 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const configurationApiClient = configurationApi(source)
   const live = useOrchestrationMonitor(Boolean(source), source)
   const liveRows = useMemo(() => new Map((live.data?.rows || []).map(row => [String(row.WORKFLOW_ID), applySubmission(row, live.data.submissions)])), [live.data])
-  const [rows, setRows] = useState([])
-  const [saved, setSaved] = useState([])
-  const [catalog, setCatalog] = useState(null)
-  const [revision, setRevision] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
   const [acting, setActing] = useState(false)
   const actionPending = useRef(false)
   const runRequestIds = useRef(new Map())
@@ -65,26 +60,18 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
   const canvas = useRef(null)
-  const [layoutData, setLayoutData] = useState(null)
-  const [layoutDraft, setLayoutDraft] = useState(null)
-  const [savedLayout, setSavedLayout] = useState(null)
-  const [layoutRevision, setLayoutRevision] = useState(0)
-  const layoutChanged = useCallback((value, first, baseline) => {
-    setLayoutDraft(value)
-    if (first) {
-      setSavedLayout(baseline || value)
-      if (baseline) setMessage('Layout from this browser restored as a draft. Save changes to share it with all users.')
-    }
-  }, [])
+  const editor = useLiveDependencies(source, acting || Boolean(dialog))
+  const { rows, setRows, catalog, revision, loading, saving, dirty, layoutChanged } = editor
+  const rulesDirty = editor.rulesDirty
   const errors = useMemo(() => rows.length ? validateConfiguration(rows) : [], [rows])
-  const rulesDirty = JSON.stringify(rows) !== JSON.stringify(saved)
-  const layoutDirty = JSON.stringify(layoutDraft) !== JSON.stringify(savedLayout)
-  const dirty = rulesDirty || layoutDirty
+  useEffect(() => {
+    if (editor.layoutVersion > 0 && editor.layout) canvas.current?.syncLayout(editor.layout)
+  }, [editor.layoutVersion])
   useEffect(() => {
     if (!dirty) return undefined
     const guard = event => { event.preventDefault(); event.returnValue = '' }
     const navigate = event => {
-      if (!window.confirm('Discard unsaved dependency changes and leave this page?')) event.preventDefault()
+      if (!window.confirm('Some changes have not finished saving. Leave this page?')) event.preventDefault()
     }
     window.addEventListener('beforeunload', guard)
     window.addEventListener('kumo:before-navigate', navigate)
@@ -92,48 +79,6 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   }, [dirty])
   // Retain job assignments in the saved payload; this page edits workflow rules only.
   const workflows = useMemo(() => rows.filter(row => !row.jobId), [rows])
-  function accept(data) {
-    setRows(data.rows); setSaved(structuredClone(data.rows)); setCatalog(data)
-    setRevision(data.revision)
-  }
-  async function load() {
-    setLoading(true); setError(''); setMessage('')
-    try {
-      const [data, visual] = await Promise.all([configurationApiClient.orchestrationConfiguration(), configurationApiClient.dependencyLayout()])
-      accept(data); setLayoutData(visual); setLayoutRevision(visual.revision)
-      canvas.current?.restoreLayout(visual.layout, true)
-    }
-    catch (failure) { setError(failure.message) }
-    finally { setLoading(false) }
-  }
-  useEffect(() => {
-    if (!source) return
-    setCatalog(null); setRows([]); setSaved([]); setDialog(null); setLayoutData(null); setLayoutDraft(null); setSavedLayout(null); load()
-  }, [source])
-  async function save() {
-    if (rulesDirty && errors.length) return
-    // Persist automatic positions before changed edges can produce a new layout
-    // on reload, even when the user has not moved a node by hand.
-    const persistLayout = layoutDirty || (rulesDirty && JSON.stringify(layoutDraft) !== JSON.stringify(layoutData?.layout))
-    setSaving(true); setError(''); setMessage('')
-    let rulesSaved = false
-    try {
-      if (rulesDirty) {
-        const data = await configurationApiClient.saveOrchestrationConfiguration({ rows: dependencyRequestRows(rows), revision })
-        accept(data)
-        rulesSaved = true
-      }
-      if (persistLayout) {
-        const visual = await configurationApiClient.saveDependencyLayout({ layout: layoutDraft, revision: layoutRevision })
-        setLayoutData(visual); setLayoutRevision(visual.revision); setSavedLayout(structuredClone(layoutDraft))
-      }
-      setMessage(`Changes saved to ${trial ? 'PostgreSQL' : 'Snowflake'}. Layout is shared with all users.`)
-    } catch (failure) {
-      if (rulesSaved && persistLayout && !layoutDirty) setSavedLayout(structuredClone(layoutData.layout))
-      setError(`${rulesSaved ? 'Dependency rules were saved. The layout could not be saved: ' : ''}${failure.message}`)
-    }
-    finally { setSaving(false) }
-  }
   function actionReasons(workflow) {
     return dependencyActions({ workflow, source, runsEnabled: live.data?.runsEnabled, busy: loading || saving || acting || Boolean(dialog),
       rulesDirty, unavailable: live.loading || Boolean(live.error), revision, monitorRevision: live.data?.configurationRevision })
@@ -151,7 +96,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
           ? await configurationApiClient.updateOrchestrationWorkflow(workflow.WORKFLOW_ID, { revision, enabled })
           : await api.setOrchestrationWorkflowState(workflow.WORKFLOW_ID, enabled, workflow.IS_ENABLED)
         setMessage(result.warning || `${workflow.WORKFLOW_NAME} ${enabled ? 'enabled' : 'disabled'}.`)
-        accept(trial ? result : await configurationApiClient.orchestrationConfiguration())
+        await editor.refresh()
       } else if (action === 'recover') {
         const recovery = workflow.run.recovery
         if (recovery?.canRecover && recovery.runId) {
@@ -191,6 +136,11 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const feedback = <>
     {selection.error && <div className="alert error" role="alert">Could not determine the configuration source. <button className="button" type="button" onClick={selection.retry}>Retry now</button></div>}
     {error && <div className="alert error" role="alert">{error}</div>}
+    {(editor.error || editor.syncError) && <div className="alert error" role="alert">{editor.error ? `Changes are not saved: ${editor.error}` : `Live updates unavailable: ${editor.syncError}`} <button className="button" type="button" onClick={editor.retry}>Retry</button></div>}
+    {editor.conflicts > 0 && <div className="alert error" role="alert">Another user changed the same item. Your changes are not saved.
+      <button className="button" type="button" onClick={() => editor.resolve(false)}>Use shared changes</button>
+      <button className="button" type="button" onClick={() => editor.resolve(true)}>Keep my changes</button>
+    </div>}
     {live.error && <div className="dependency-canvas-feedback" role="alert">Live run status could not be refreshed. Showing the last received status. <button className="button" type="button" onClick={live.refresh}>Retry</button></div>}
     {message && <div className="od-message" role="status">{message}</div>}
     {errors.length > 0 && <div className="od-errors" role="alert"><strong>Configuration needs attention</strong><ul>{errors.map((item, index) => <li key={index}>{item.message}</li>)}</ul></div>}
@@ -199,19 +149,18 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
     <header className="od-heading"><h1>Dependency configuration</h1></header>
     {loading && !catalog && <LoadingState>Loading workflow dependency configuration…</LoadingState>}
     {!catalog && feedback}
-    {catalog && layoutData && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={layoutData.layout} importLocal={layoutData.revision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} onWorkflowMenuOpen={source === 'POSTGRES' ? live.refresh : undefined} disabled={busy} initialQuery={workflowName} feedback={feedback}
+    {catalog && editor.layout && <DependencyWorkspace ref={canvas} key={source} source={source} storageKey={`kumoDependencyPositions:v1:${source}`} initialLayout={editor.layout} importLocal={editor.layoutRevision === 0} onLayoutChange={layoutChanged} rows={rows} definitions={catalog.workflows} jobs={catalog.jobs} liveRows={liveRows} workflowActions={workflowActions} onWorkflowMenuOpen={source === 'POSTGRES' ? live.refresh : undefined} disabled={busy} initialQuery={workflowName} feedback={feedback}
       historyAction={<>{source === 'POSTGRES' && <button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'planHistory' })}>Plan history</button>}<button className="button" type="button" disabled={busy} onClick={() => setDialog({ type: 'history' })}>Configuration history</button></>}
       actions={<>
-        <button className="button primary" type="button" disabled={busy || !dirty || (rulesDirty && errors.length > 0)} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
-        {dirty && <button className="button" type="button" disabled={busy} onClick={() => { setRows(structuredClone(saved)); canvas.current?.restoreLayout(savedLayout); setLayoutDraft(structuredClone(savedLayout)); setError(''); setMessage('Draft changes discarded.') }}>Discard changes</button>}
-        <button className="button od-refresh" type="button" aria-label="Refresh" title="Refresh" disabled={busy || dirty} onClick={() => { live.refresh(); load() }}>↻</button>
+        <span className={`dependency-save-status${editor.error || editor.syncError || editor.conflicts ? ' is-error' : ''}`} role="status" aria-live="polite">{editor.conflicts ? 'Resolve conflict' : editor.error ? 'Not saved' : saving ? 'Saving…' : dirty ? 'Changes pending…' : editor.syncError ? 'Reconnecting…' : 'Live · All changes saved'}</span>
+        <button className="button" type="button" disabled={busy || !editor.canUndo || editor.conflicts > 0} onClick={editor.undo} aria-label="Undo" title="Undo your last change">↶ Undo</button>
         {returnContext && <button className="button" type="button" disabled={busy || dirty} onClick={() => onNavigate('orchestrationMonitor', returnContext)}>← Monitor</button>}
       </>}
       onAdd={(workflow, parentId, initialRules) => setDialog({ type: 'connection', workflow, parentId, initialRules })}
       onEdit={rule => setDialog({ type: 'connection', workflow: workflows.find(row => row.id === rule.workflowId), rule })} />}
     {dialog?.type === 'connection' && <ConnectionDialog trial={trial} workflow={dialog.workflow} rows={workflows} parentId={dialog.parentId} rule={dialog.rule} initialRules={dialog.initialRules} onClose={() => setDialog(null)}
-      onRemove={() => { setRows(current => removeWorkflowParent(current, dialog.rule.id)); setMessage('Connection removed from draft. Save changes to apply.'); setDialog(null) }}
-      onAdd={values => { setRows(current => dialog.rule ? current.map(row => row.id === dialog.rule.id ? values : row) : addWorkflowParent(current, dialog.workflow.workflowId, values)); setMessage(`Connection ${dialog.rule ? 'rules updated in' : 'added to'} draft. Save changes to apply.`); setDialog(null) }} />}
+      onRemove={() => { setRows(current => removeWorkflowParent(current, dialog.rule.id)); setMessage(''); setDialog(null) }}
+      onAdd={values => { setRows(current => dialog.rule ? current.map(row => row.id === dialog.rule.id ? values : row) : addWorkflowParent(current, dialog.workflow.workflowId, values)); setMessage(''); setDialog(null) }} />}
     {dialog?.type === 'history' && <Dialog title="Configuration history" onClose={() => setDialog(null)}>
       {catalog.revisions?.length > 0 ? <ol className="od-history">{catalog.revisions.map(item => <li key={item.revision}><strong>Revision {item.revision}</strong><span>{item.changed_by}</span><time dateTime={item.changed_at}>{new Date(item.changed_at).toLocaleString()}</time></li>)}</ol> : <p className="od-help">No configuration history is available{revision ? ` for revision ${revision}` : ''}.</p>}
     </Dialog>}

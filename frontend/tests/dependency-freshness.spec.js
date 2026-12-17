@@ -13,6 +13,7 @@ test('freshness saves independently for each parent while preserving job assignm
     { ...base, id: 'job4', workflowId: 'wf4', name: 'Dummy job', jobId: 'job', parentId: 'wf4', trigger: 'DEP' }
   ]
   let configuration = { ok: true, source: 'DEV', rows, jobs: [], workflows: [], revision: 'r1' }
+  let visual = { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname
     let body = { ok: true }
@@ -25,7 +26,10 @@ test('freshness saves independently for each parent while preserving job assignm
       }
       body = configuration
     }
-    if (path === '/api/orchestration/configuration/layout') body = { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
+    if (path === '/api/orchestration/configuration/layout') {
+      if (request.method() === 'PUT') visual = { ok: true, revision: visual.revision + 1, layout: request.postDataJSON().layout }
+      body = visual
+    }
     await route.fulfill({ json: body })
   })
   await page.goto('/?page=orchestrationDependencies')
@@ -37,9 +41,8 @@ test('freshness saves independently for each parent while preserving job assignm
   await expect(page.getByRole('dialog').getByRole('checkbox')).toBeChecked()
   await page.getByRole('dialog').getByRole('checkbox').uncheck()
   await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved to Snowflake')
-  expect(submissions).toHaveLength(1)
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved', { timeout: 10000 })
+    expect(submissions).toHaveLength(1)
   expect(submissions[0].rows.find(row => row.id === 'wf4').parentMustBeNewer).toBe(false)
   expect(submissions[0].rows.find(row => row.id === 'wf4-rule3').parentMustBeNewer).toBe(true)
   expect(submissions[0].rows.find(row => row.id === 'job4')).toEqual(rows[4])

@@ -21,6 +21,7 @@ function configuration() {
 
 async function setup(page, target = 'orchestrationWorkflow') {
   await page.addInitScript(() => { window.EventSource = class { addEventListener() {} close() {} } })
+  let visual = { ok: true, revision: 0, layout: { positions: {}, notes: [] } }
   const state = { data: configuration(), requests: [], mutations: [], errors: [], fail: false, conflict: false }
   page.on('pageerror', error => state.errors.push(error.message))
   await page.route('**/api/**', async route => {
@@ -29,7 +30,10 @@ async function setup(page, target = 'orchestrationWorkflow') {
     let body = { ok: true }, createdWorkflowId = null
     if (path === '/api/health') body = { ok: true, environment: 'DEV', taskPrototypeEnabled: true, legacyEngineRetired: true }
     if (path === '/api/session') body = { ok: true, displayName: 'Tester' }
-    if (path === `${prefix}/layout` || path === '/api/orchestration/configuration/layout') return route.fulfill({ json: { ok: true, revision: 0, layout: { positions: {}, notes: [] } } })
+    if (path === `${prefix}/layout` || path === '/api/orchestration/configuration/layout') {
+      if (req.method() === 'PUT') visual = { ok: true, revision: visual.revision + 1, layout: req.postDataJSON().layout }
+      return route.fulfill({ json: visual })
+    }
     if (path.startsWith(prefix)) {
       if (state.fail) return route.fulfill({ status: 503, json: { error: 'Prototype database unavailable' } })
       if (req.method() !== 'GET') {
@@ -284,8 +288,7 @@ test('dependency editor preserves jobs and independently saves parent freshness 
   await page.getByRole('dialog').getByLabel('WF2 condition', { exact: true }).selectOption('OnErrorOrWarning')
   await expect(page.getByRole('dialog').getByLabel('SQL condition', { exact: true })).toBeDisabled()
   await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-  await expect(page.locator('.od-message')).toContainText('saved to PostgreSQL')
+  await expect(page.locator('.dependency-save-status')).toHaveText('Live · All changes saved')
   const payload = state.mutations[0].payload
   expect(payload.rows.find(row => row.id === 'WF4').parentMustBeNewer).toBe(false)
   expect(payload.rows.find(row => row.id === 'WF2')).toMatchObject({ success: false, warning: true, error: true })
@@ -315,7 +318,6 @@ test('revision conflicts retain the draft and require refresh before resaving', 
 test('PostgreSQL failure keeps the selected store and never falls back to Snowflake', async ({ page }) => {
   const state = await setup(page, 'orchestrationDependencies')
   state.fail = true
-  await page.getByRole('button', { name: 'Refresh', exact: false }).click()
   await expect(page.getByRole('alert')).toContainText('Prototype database unavailable')
   await expect(page.locator('.dependency-canvas')).toBeVisible()
   expectPostgresOnly(state)
