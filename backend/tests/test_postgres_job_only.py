@@ -71,6 +71,9 @@ class JobOnlyTests(unittest.TestCase):
         self.assertEqual(row['requests'],[])
         self.assertEqual(row['jobs'][0]['lastResult']['status'],'SUCCESS')
         self.assertEqual(row['jobs'][0]['lastResult']['mode'],'JOB_ONLY')
+        self.assertEqual(row['jobs'][0]['run']['cascadeId'],group)
+        self.assertEqual(row['jobs'][0]['run']['planNumber'],row['jobs'][0]['lastResult']['planNumber'])
+        self.assertIsInstance(row['jobs'][0]['run']['planNumber'],int)
         history=self.monitor.history(dict(jobId=self.job('WF2')))['runs']
         self.assertEqual(len(history),1);self.assertEqual(history[0]['mode'],'JOB_ONLY')
         plan=DecisionMonitor(self.store).plan(group)['plan']

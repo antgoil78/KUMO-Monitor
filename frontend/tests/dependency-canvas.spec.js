@@ -1827,10 +1827,13 @@ test('dependency bottom panel shows accepted plans and recorded decisions inline
   await createView(page, 'Child worksheet')
   await addToView(page, ['Child'])
   const inspector = await openDependencyPlans(page)
-  await expect(inspector.locator('.dependency-plan-list')).toHaveCount(0)
+  await expect(inspector.locator('.dependency-plan-list')).toBeVisible()
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + executionPlanId)
   const width = (await inspector.locator('.dependency-execution-plans').boundingBox()).width
-  expect((await inspector.locator('.dependency-plan-details').boundingBox()).width).toBeCloseTo(width, 0)
+  const listBox = await inspector.locator('.dependency-plan-list').boundingBox()
+  const detailBox = await inspector.locator('.dependency-plan-details').boundingBox()
+  expect(detailBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1)
+  expect(detailBox.width).toBeLessThan(width)
   await expect(inspector.locator('.dm-plan-header')).toContainText('Configuration revision 7')
   const plan = inspector.getByRole('region', { name: 'Execution plan', exact: true })
   await expect(plan.locator('.run-plan-node > summary').filter({ hasText: 'Parent A snapshot' })).toContainText('SUCCESS')
@@ -1848,7 +1851,7 @@ test('dependency bottom panel shows accepted plans and recorded decisions inline
   await child.locator(':scope > summary').click()
   await child.locator('.run-plan-jobs > summary').click()
   await expect(child).toContainText('Child snapshot saved SQL')
-  expect(state.planReads.some(path => path.includes('workflowId=child') && path.includes('limit=1'))).toBe(true)
+  expect(state.planReads.some(path => path.includes('workflowId=child') && new URL('http://localhost'+path).searchParams.get('limit') === '10')).toBe(true)
   expect(state.planWrites).toEqual([])
   expect(state.actions).toEqual([])
   expect(state.submissions).toEqual([])
@@ -1877,7 +1880,7 @@ test('execution plan selection, expanded nodes and canvas stay stable through li
   await page.clock.runFor(6000)
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + executionPlanId)
   await expect(child).toHaveAttribute('open', '')
-  expect(state.planReads.filter(path => path.split('?')[0].endsWith('/plans')).length).toBe(listReads)
+  expect(state.planReads.filter(path => path.split('?')[0].endsWith('/plans')).length).toBeGreaterThan(listReads)
   expect(await canvasState(page)).toEqual(before)
   const count = state.planReads.length
   await inspector.getByRole('tab', { name: 'Tasks', exact: true }).click()
@@ -1886,14 +1889,14 @@ test('execution plan selection, expanded nodes and canvas stay stable through li
   expect(state.errors).toEqual([])
 })
 
-test('execution plan lookup retries without a sidebar and retains the selected plan through detail errors', async ({ page }) => {
+test('execution plan list retries and retains the selected plan through detail errors', async ({ page }) => {
   const state = await executionPlansFixture(page)
   state.rejectPlans = true
   const inspector = await openDependencyPlans(page)
   await expect(inspector.getByRole('alert')).toContainText('Plans unavailable')
-  await expect(inspector.locator('.dependency-plan-list')).toHaveCount(0)
+  await expect(inspector.locator('.dependency-plan-list')).toBeVisible()
   state.rejectPlans = false
-  await inspector.getByRole('button', { name: 'Retry loading plan', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Retry loading plans', exact: true }).click()
   await expect(inspector.locator('.dm-plan-header')).toContainText('Started from Parent A')
   state.rejectPlanDetail = true
   await page.clock.runFor(2500)
@@ -1921,7 +1924,8 @@ test('switching workflows ignores a late plan response and plan controls fit on 
   await expect(next.locator('.run-plan')).toContainText('Parent B snapshot')
   await expect(next.locator('.run-plan')).not.toContainText('Child snapshot')
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(next.locator('.dependency-plan-list')).toHaveCount(0)
+  await expect(next.locator('.dependency-plan-list')).toBeVisible()
+  await next.locator('.dm-plan-id').scrollIntoViewIfNeeded()
   await expect(next.locator('.dm-plan-id')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: test.info().outputPath('dependency-execution-plans-mobile.png'), fullPage: true })
@@ -2011,17 +2015,17 @@ test('Tasks shows one job row per active execution plan with independent statuse
   expect(state.errors).toEqual([])
 })
 
-test('Tasks execution plan ID shows job info with a link to the exact selected plan', async ({ page }) => {
+test('Tasks execution plan link opens the exact plan beside its history list', async ({ page }) => {
   const { state, inspector } = await activeTaskPlansFixture(page)
-  await inspector.locator(`tr[data-plan-id="${completedPlanId}"]`).locator('td').nth(4).click()
+  await inspector.locator(`tr[data-plan-id="${completedPlanId}"]`).getByRole('button', { name: 'Assigned job', exact: true }).click()
   await expect(inspector.getByRole('complementary', { name: 'Job details for Assigned job', exact: true })).toBeVisible()
   await expect(inspector.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await inspector.getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
+  await inspector.locator('.dependency-task-list').getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
   await expect(inspector.getByRole('tab', { name: 'Execution plans', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan ' + completedPlanId)
   await expect(inspector.locator('.run-plan')).toContainText('Original Child name')
-  await expect(inspector.locator('.dependency-plan-list')).toHaveCount(0)
-  expect(state.planReads.filter(path => path.split('?')[0].endsWith('/plans'))).toEqual([])
+  await expect(inspector.locator('.dependency-plan-list')).toBeVisible()
+  expect(state.planReads.some(path => path.includes('workflowId=child'))).toBe(true)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(state.planWrites).toEqual([])
   expect(state.actions).toEqual([])
@@ -2312,7 +2316,6 @@ test('completed plans leave the workflow markers but remain accessible with reco
   await history.getByRole('button', { name: 'Decision history for plan 1', exact: true }).click()
   await expect(inspector.getByRole('tab', { name: 'Decision history', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(inspector.locator('.dm-decision-table')).toContainText('Parent result is too old')
-  await inspector.getByRole('button', { name: 'Plan history', exact: true }).click()
   await history.getByRole('combobox', { name: 'Plan status', exact: true }).selectOption('ACTIVE')
   await expect(history.getByRole('button', { name: 'Open plan 1', exact: true })).toHaveCount(0)
   await expect(history.getByRole('button', { name: 'Open plan 2', exact: true })).toBeVisible()
@@ -2347,5 +2350,60 @@ test('global plan history pages through saved plans and opens historical decisio
   await history.getByRole('button', { name: 'Open plan 41', exact: true }).click()
   await expect(history.locator('.dm-plan-id')).toHaveText('Plan 41')
   expect(state.planWrites).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+
+test('Execution plans lists the latest ten workflow plans with dates and outcomes and opens selections on the right', async ({ page }) => {
+  const state = await executionPlansFixture(page)
+  state.plans[0].planNumber = 20
+  state.plans[1].planNumber = 19
+  state.plans.splice(2, 0, ...Array.from({ length: 10 }, (_, index) => ({ ...state.plans[1],
+    id: 'completed-' + index, planNumber: 18 - index, status: index === 0 ? 'FAILED' : 'SUCCESS' })))
+  const inspector = await openDependencyPlans(page)
+  const list = inspector.locator('.dependency-plan-list')
+  const rows = list.locator('.dependency-recent-plans tbody tr')
+  await expect(rows).toHaveCount(10)
+  await expect(rows.first()).toContainText('Plan 20')
+  await expect(rows.last()).toContainText('Plan 11')
+  await expect(rows.nth(1)).toContainText('2026-12-13 10:00:00')
+  await expect(rows.nth(1)).toContainText('2026-12-13 10:05:00')
+  await expect(rows.nth(2)).toContainText('FAILED')
+  await expect(list).not.toContainText('Parent B only')
+  await list.getByRole('button', { name: 'Open plan 18', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 18')
+  await expect(list.getByRole('button', { name: 'Open plan 18', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const left = await list.boundingBox(), right = await inspector.locator('.dependency-plan-details').boundingBox()
+  expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 1)
+  state.plans.unshift({ ...state.plans[0], id: 'newest-plan', planNumber: 21 })
+  await page.clock.runFor(5500)
+  await expect(rows.first()).toContainText('Plan 21')
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 18')
+  await page.screenshot({ path: test.info().outputPath('latest-ten-plans.png'), fullPage: true })
+  expect(state.planWrites).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('Tasks retains the completed job plan when its workflow has no active plans', async ({ page }) => {
+  const state = await executionPlansFixture(page)
+  state.plans[1].planNumber = 19
+  state.monitorRows = [{ WORKFLOW_ID: 'child', requests: [], planning: { status: 'NO PLAN' },
+    jobs: [{ JOB_ID: 'job', run: { status: 'SUCCESS', runId: 'finished-job-run', cascadeId: completedPlanId, planNumber: 19 } }] }]
+  await page.clock.runFor(2100)
+  await node(page, 'child').locator('.dependency-workflow-tile').click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  const row = inspector.locator('.dependency-task-list tbody tr')
+  await expect(row.locator('td').nth(3)).toContainText('SUCCESS')
+  await expect(row.locator('td').nth(4)).toHaveText('Plan 19')
+  await row.getByRole('button', { name: `View execution plan ${completedPlanId}`, exact: true }).click()
+  await expect(inspector.locator('.dm-plan-id')).toHaveText('Plan 19')
+  await expect(inspector.locator('.run-plan')).toContainText('Original Child name')
+  await inspector.getByRole('tab', { name: 'Tasks', exact: true }).click()
+  state.monitorRows[0].jobs[0].run = { status: 'NO RUN' }
+  await page.clock.runFor(2100)
+  await expect(row.locator('td').nth(4)).toHaveText('—')
+  expect(state.planWrites).toEqual([])
+  expect(state.actions).toEqual([])
   expect(state.errors).toEqual([])
 })

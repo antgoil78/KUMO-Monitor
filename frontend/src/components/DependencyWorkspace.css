@@ -69,6 +69,22 @@
 }
 .dependency-inspector.has-execution-plans { flex-basis: 400px; }
 .dependency-execution-plans { display: flex; height: 100%; min-width: 0; min-height: 0; }
+.dependency-plan-list { flex: 0 0 44%; min-width: 0; min-height: 0; overflow: auto; padding: 14px; border-right: 1px solid var(--dependency-border); }
+.dependency-plan-list-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.dependency-plan-list-header h2 { margin: 0; color: var(--dependency-text); font-size: 14px; }
+.dependency-plan-list-header .dependency-history-toggle { margin: 0; }
+.dependency-recent-plans { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dependency-recent-plans :is(th, td) { padding: 9px; border-bottom: 1px solid var(--dependency-border); text-align: left; vertical-align: top; }
+.dependency-recent-plans thead th { position: sticky; top: 0; font-size: 11px; font-weight: 500; }
+.dependency-recent-plans tbody tr { cursor: pointer; }
+.dependency-recent-plans tbody tr:is(:hover, .is-selected) { background: var(--dependency-selected); }
+.dependency-recent-plans button { padding: 0; border: 0; background: transparent; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.dependency-recent-plans small { display: block; margin-top: 4px; color: var(--dependency-muted); font-weight: 400; overflow-wrap: anywhere; }
+.corona-preview .dependency-recent-plans tbody th { background: transparent !important; color: var(--dependency-text) !important; }
+.dependency-plan-list .dm-history-table small { color: var(--dependency-muted); }
+.dependency-plan-list .dm-help { color: var(--dependency-muted); }
+.dependency-plan-list .dm-history-filters :is(input, select) { min-width: 0; max-width: 100%; border-color: var(--dependency-border); background: var(--dependency-surface); color: var(--dependency-text); }
+.dependency-plan-list .dm-history-filters label { min-width: 0; }
 .dependency-plan-details { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
 .dependency-plan-details .execution-plan-details { min-width: 0; }
 .dependency-plan-details h2 { margin: 0 0 8px; font-size: 14px; }
@@ -93,6 +109,9 @@
   .dependency-inspector-tabs button { padding: 8px; font-size: 11px; }
   .dependency-inspector-tabs { flex-shrink: 0; }
   .dependency-plan-details { padding: 10px; }
+  .dependency-execution-plans { flex-direction: column; overflow: auto; }
+  .dependency-plan-list { flex: none; overflow: visible; padding: 10px; border-right: 0; border-bottom: 1px solid var(--dependency-border); }
+  .dependency-plan-details { flex: none; overflow: visible; }
 }
 .dependency-inspector.has-execution-plans .dependency-inspector-content { overflow: hidden; }
 

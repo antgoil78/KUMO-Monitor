@@ -52,6 +52,7 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
   const enabled = definition?.IS_ENABLED ?? live?.IS_ENABLED
   if (!workflow) return null
   const job = selected?.definition
+  const selectedPlan = logTask?.request || selected?.live?.run
   const command = job?.JOB_TYPE === 'DBT' ? job.DBT_COMMAND : job?.SQL_COMMAND || job?.COMMAND_LINE
   return <section className={`dependency-inspector${tab === 'plans' ? ' has-execution-plans' : ['tasks', 'log'].includes(tab) && detailMode === 'log' && selected ? ' has-execution-log' : ''}`} aria-label={`Details for ${workflow.name}`}>
     <div className="dependency-inspector-bar">
@@ -78,13 +79,16 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
           {assigned.length ? <table><thead><tr><th>Job</th><th>Type</th><th>Enabled</th><th>Run status</th><th>Execution plan</th></tr></thead>
             <tbody>{tasks.map(task => {
               const { row, definition: job, live: jobLive, request } = task
-              return <tr key={task.key} data-plan-id={request?.cascadeId || undefined} className={selection?.key === task.key ? 'is-selected' : ''} onClick={() => selectTask(task)}>
+              const plan = request || jobLive?.run
+              return <tr key={task.key} data-plan-id={plan?.cascadeId || undefined} className={selection?.key === task.key ? 'is-selected' : ''} onClick={() => selectTask(task)}>
                 <td><button type="button" aria-pressed={selection?.key === task.key && detailMode === 'info'}>{job?.JOB_NAME || row.name}</button></td>
                 <td>{shown(job?.JOB_TYPE)}</td><td>{job?.IS_ENABLED === undefined ? '—' : job.IS_ENABLED ? 'Yes' : 'No'}</td>
                 <td className="dependency-task-status" onClick={event => { event.stopPropagation(); selectTask(task, 'log') }}><button type="button" aria-label={`View execution log for ${job?.JOB_NAME || row.name}`} aria-pressed={selection?.key === task.key && detailMode === 'log'}>
                   {request ? <StatusBadge status={requestStatus(request)} /> : <RunStatus live={live} job={jobLive || {}} />}
                 </button></td>
-                <td>{request?.cascadeId ? <><code className="dependency-task-plan-id">{request.planNumber != null ? `Plan ${request.planNumber}` : request.cascadeId}</code>{request.combinedExecution && <small title={combinedExecutionTitle(request.combinedExecution)}> (combined execution)</small>}</> : '—'}</td>
+                <td>{plan?.cascadeId ? <><button type="button" className="dependency-task-plan-link" aria-label={`View execution plan ${plan.cascadeId}`} onClick={event => {
+                  event.stopPropagation(); setPlanId(plan.cascadeId); selectTab('plans')
+                }}><code className="dependency-task-plan-id">{plan.planNumber != null ? `Plan ${plan.planNumber}` : plan.cascadeId}</code></button>{plan.combinedExecution && <small title={combinedExecutionTitle(plan.combinedExecution)}> (combined execution)</small>}</> : '—'}</td>
               </tr>
             })}</tbody></table> : <p className="dependency-detail-empty">No jobs assigned to this workflow.</p>}
         </div>
@@ -98,8 +102,8 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
           ]} />
           {command && <><h4>{job.JOB_TYPE === 'DBT' ? 'dbt command' : 'SQL / command'}</h4><pre>{command}</pre></>}
           {!job && <p>Job definition is unavailable.</p>}
-          {logTask?.request?.cascadeId && <button type="button" className="dependency-task-plan-link" aria-label={`View execution plan ${logTask.request.cascadeId}`} onClick={() => {
-            setPlanId(logTask.request.cascadeId); selectTab('plans')
+          {selectedPlan?.cascadeId && <button type="button" className="dependency-task-plan-link" aria-label={`View execution plan ${selectedPlan.cascadeId}`} onClick={() => {
+            setPlanId(selectedPlan.cascadeId); selectTab('plans')
           }}>View execution plan</button>}
           </>}
         </aside>}
