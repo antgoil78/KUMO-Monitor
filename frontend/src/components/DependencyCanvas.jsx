@@ -423,11 +423,6 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       </div>
       <div className="dependency-toolbar-actions">
       {historyAction}
-      <button className="button" type="button" disabled={disabled} onClick={() => {
-        const arranged = layoutNodes(workflows.filter(row => visibleIds.has(row.workflowId)), rules, technologies)
-        setNodes(current => current.map(node => node.type === 'workflow' && matches.has(node.id) ? { ...node, position: arranged.find(item => item.id === node.id)?.position || node.position } : node))
-        requestAnimationFrame(() => instance.current?.fitView({ padding: 0.15 }))
-      }}>Arrange workflows</button>
       {actions}
       </div>
     </div>

@@ -108,10 +108,10 @@ test('cancel and discard restore saved rules; failed saves retain the draft and 
   await expect(page.locator('.react-flow__edge')).toHaveCount(0)
   dialog = await addParent(page, 'wf1')
   await confirmConnection(page)
-  await page.getByRole('button', { name: 'Arrange workflows', exact: true }).click()
+  await page.getByRole('button', { name: 'Fit View', exact: true }).click()
   const source = page.locator('.react-flow__node[data-id="wf3"] [data-handleid="out-success"]')
   const target = page.locator('.react-flow__node[data-id="wf1"] [data-handleid="in-input"]')
-  // Arrange queues a fitView after updating the node positions. Wait for its
+  // Fit View updates the camera. Wait for its
   // render frames before collecting coordinates for the pointer gesture.
   await page.locator('.dependency-canvas').evaluate(canvas => new Promise(resolve => {
     let previous = '', stable = 0
