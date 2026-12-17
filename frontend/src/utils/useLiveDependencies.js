@@ -14,9 +14,17 @@ export default function useLiveDependencies(source, paused) {
       && !document.querySelector('.od-dialog, [role="dialog"], .om-action-options, .react-flow__node.dragging, .react-flow__node.resizing')
     const down = () => { pointer.current = true }
     const up = () => { pointer.current = false }
-    const refresh = () => { if (document.visibilityState !== 'hidden') editor.refresh(canApply) }
-    editor.refresh()
-    const poll = window.setInterval(refresh, 3000)
+    let poll
+    const schedule = () => {
+      window.clearTimeout(poll)
+      if (editor.alive) poll = window.setTimeout(refresh, Math.max(0, editor.syncRetryAt - Date.now()) || 3000)
+    }
+    const refresh = async () => {
+      window.clearTimeout(poll)
+      if (document.visibilityState !== 'hidden') await editor.refresh(canApply)
+      schedule()
+    }
+    editor.refresh().then(schedule)
     const autosave = window.setInterval(() => { if (Date.now() - (editor.lastEdit || 0) >= 600) editor.flush(canApply) }, 300)
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('pointerup', up, true)
@@ -25,7 +33,7 @@ export default function useLiveDependencies(source, paused) {
     window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
-      editor.alive = false; window.clearInterval(poll); window.clearInterval(autosave)
+      editor.alive = false; window.clearTimeout(poll); window.clearInterval(autosave)
       window.removeEventListener('pointerdown', down, true); window.removeEventListener('pointerup', up, true)
       window.removeEventListener('pointercancel', up, true); window.removeEventListener('blur', up)
       window.removeEventListener('online', refresh); document.removeEventListener('visibilitychange', refresh)
@@ -37,6 +45,6 @@ export default function useLiveDependencies(source, paused) {
     undo: () => session.current?.undo(),
     resolve: keepMine => session.current?.resolve(keepMine),
     refresh: () => session.current?.refresh(),
-    retry: () => { const editor = session.current; if (editor) { editor.retryAt = 0; editor.refresh().then(() => editor.flush()) } }
+    retry: () => { const editor = session.current; if (editor) { editor.retryAt = 0; editor.syncRetryAt = 0; editor.refresh().then(() => editor.flush()) } }
   }
 }

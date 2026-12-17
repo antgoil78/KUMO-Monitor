@@ -32,6 +32,64 @@ test('loading and live refresh never save or create undo entries', async () => {
   assert.equal(editor.snapshot().layout.positions.b.x, 20)
   assert.equal(editor.snapshot().canUndo, false); assert.deepEqual(server.writes, [])
 })
+test('initial live update failures stay silent through five retries, with a three-second delay', async t => {
+  const { editor, api } = fixture()
+  let now = 1000, attempts = 0
+  t.mock.method(Date, 'now', () => now)
+  api.orchestrationConfiguration = async () => { attempts++; throw Error('Connection interrupted') }
+  await editor.refresh()
+  assert.equal(editor.snapshot().loading, true)
+  assert.equal(editor.snapshot().syncError, '')
+  for (let retry = 1; retry <= 5; retry++) {
+    now += 2999
+    await editor.refresh()
+    assert.equal(attempts, retry, 'focus/online refreshes must not bypass the delay')
+    now++
+    await editor.refresh()
+    assert.equal(attempts, retry + 1)
+    assert.equal(editor.snapshot().syncError, retry === 5 ? 'Connection interrupted' : '')
+    assert.equal(editor.snapshot().loading, retry < 5)
+  }
+})
+test('silent recovery preserves the canvas and unsaved edits, and resets the retry budget', async t => {
+  const { editor, api, server, move } = fixture()
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  await editor.refresh(); move('a', 30)
+  const read = api.dependencyLayout
+  api.dependencyLayout = async () => { throw Error('Layout unavailable') }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await editor.refresh(); now += 3000
+    assert.equal(editor.snapshot().syncError, '')
+    assert.equal(editor.snapshot().loading, false)
+    assert.equal(editor.snapshot().layout.positions.a.x, 30)
+  }
+  api.dependencyLayout = read
+  await editor.refresh()
+  api.dependencyLayout = async () => { throw Error('Another interruption') }
+  await editor.refresh()
+  assert.equal(editor.snapshot().syncError, '')
+  assert.equal(editor.syncFailures, 1)
+  assert.equal(editor.snapshot().dirty, true)
+  assert.equal(editor.snapshot().canUndo, true)
+  assert.deepEqual(server.writes, [])
+})
+test('paused refreshes do not consume retries and recovery continues after the error is reported', async t => {
+  const { editor, api } = fixture()
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  const read = api.orchestrationConfiguration
+  api.orchestrationConfiguration = async () => { throw Error('Offline') }
+  await editor.refresh(() => false)
+  assert.equal(editor.syncFailures, 0)
+  for (let attempt = 0; attempt < 6; attempt++) { await editor.refresh(); now += 3000 }
+  assert.equal(editor.snapshot().syncError, 'Offline')
+  api.orchestrationConfiguration = read
+  await editor.refresh()
+  assert.equal(editor.snapshot().syncError, '')
+  assert.equal(editor.snapshot().loading, false)
+  assert.equal(editor.snapshot().rows.length, 3)
+})
 test('autosave writes a completed layout edit and undo preserves another user’s move', async () => {
   const { editor, server, move, remoteMove } = fixture()
   await editor.refresh(); move('a', 10); await editor.flush()
