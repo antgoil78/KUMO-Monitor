@@ -2494,7 +2494,7 @@ test('successful workflow queue notifications expire after five seconds', async 
 
 test('a JSON refresh error survives automatic recovery and initial canvas loading until dismissed', async ({ page }) => {
   const state = await setup(page, 'POSTGRES', initialRows, null, { invalidLayoutReads: 1 })
-  const notice = page.getByRole('alert').filter({ hasText: 'Expected JSON from /api/orchestration/task-engine/configuration/layout' })
+  const notice = page.getByRole('alert').filter({ hasText: 'Expected JSON from /api/orchestration/task-engine/configuration/layout (HTTP 502)' })
   await expect(notice).toBeVisible()
   await autoSaved(page)
   await expect(node(page, 'child')).toBeVisible()
@@ -2524,5 +2524,27 @@ test('autosave errors stay visible after retry succeeds until dismissed with X',
   await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(state.layoutSubmissions[0].layout.notes[0].text).toBe('Keep the error visible')
+  expect(state.errors).toEqual([])
+})
+
+
+test('an interrupted SPCS connection has a clear retained error and reconnects automatically', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES')
+  let unavailable = true
+  await page.route('**/api/orchestration/task-engine/configuration', async route => {
+    if (unavailable && route.request().method() === 'GET') return route.fulfill({ status: 503, contentType: 'text/plain', body: 'upstream connect error or disconnect/reset before headers. reset reason: connection termination' })
+    return route.fallback()
+  })
+  const notice = page.getByRole('alert').filter({ hasText: 'Service connection interrupted (HTTP 503)' })
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('/api/orchestration/task-engine/configuration')
+  await expect(notice).not.toContainText('Expected JSON')
+  unavailable = false
+  await autoSaved(page)
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: 'Dismiss error', exact: true }).click()
+  await expect(notice).toHaveCount(0)
+  expect(state.submissions).toEqual([])
+  expect(state.layoutSubmissions).toEqual([])
   expect(state.errors).toEqual([])
 })
