@@ -63,11 +63,10 @@ export function dependencyTileWidth(technologies = []) {
 export function dependencyNodeHandles(technologies = []) {
   const tileWidth = dependencyTileWidth(technologies)
   const left = (dependencyNodeSize(technologies).width - tileWidth) / 2
-  // Match the tile's 96px height, 2px border and 25/50/75% output ports.
+  // Match the tile's 96px height, 2px border and centred 18px ports.
   // Explicit geometry keeps handles available before DOM measurement on reload.
-  return [{ id: 'in-input', type: 'target', position: 'left', x: left + 2 - 6, y: 48 - 6, width: 12, height: 12 },
-    ...['success', 'unconditional', 'failure'].map((port, index) => ({ id: `out-${port}`, type: 'source', position: 'right',
-      x: left + tileWidth - 2 - 5, y: 2 + 92 * (index + 1) / 4 - 5, width: 10, height: 10 }))]
+  return [{ id: 'in-input', type: 'target', position: 'left', x: left + 2 - 9, y: 48 - 9, width: 18, height: 18 },
+    { id: 'out-output', type: 'source', position: 'right', x: left + tileWidth - 2 - 9, y: 48 - 9, width: 18, height: 18 }]
 }
 
 export function dependencyWorkflowStatus(workflow) {

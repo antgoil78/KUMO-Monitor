@@ -6,7 +6,7 @@ import DependencyWorkflowNode from './DependencyWorkflowNode.jsx'
 import { dependencyNodeHandles, dependencyNodeSize, dependencyWorkflowStatus, worksheetReferences, worksheetReferencePositions, workflowTechnologies } from '../utils/dependencyWorkflow.js'
 import ActionIcon from './ActionIcon.jsx'
 import DependencyNote, { NoteDialog, noteNode, readNotes, serializeNotes } from './DependencyNote.jsx'
-import { dependencyCondition, dependencyConditions, workflowParentIssue } from '../utils/orchestrationDependencies.js'
+import { dependencyCondition, workflowParentIssue } from '../utils/orchestrationDependencies.js'
 import { dependencyScope } from '../utils/workflowDag.js'
 import { connectionPlans, workflowPlans } from '../utils/dependencyPlans.js'
 import '../pages/WorkflowFlow.css'
@@ -46,10 +46,11 @@ function DependencyEdge({ id, sourceX, sourceY, targetX, targetY, style, markerE
   return <BaseEdge id={id} path={`M ${sourceX} ${sourceY} L ${midX} ${midY} L ${targetX} ${targetY}`} style={style} markerMid={markerEnd} interactionWidth={interactionWidth} />
 }
 const edgeTypes = { straight: DependencyEdge }
+const connector = { port: 'output', color: '#a6bdd8' }
 const outcomePorts = [
-  { port: 'success', label: 'Success', color: '#6abe9e', rules: dependencyConditions.find(condition => condition.value === 'OnSuccess').rules },
-  { port: 'unconditional', label: 'Unconditional', color: '#9a9ca5', lineColor: '#9a9ca5', rules: dependencyConditions.find(condition => condition.value === 'Unconditional').rules },
-  { port: 'failure', label: 'Error', color: '#cd5362', rules: dependencyConditions.find(condition => condition.value === 'OnError').rules }
+  { port: 'success', label: 'Success', color: '#6abe9e' },
+  { port: 'unconditional', label: 'Unconditional', color: '#9a9ca5', lineColor: '#9a9ca5' },
+  { port: 'failure', label: 'Error', color: '#cd5362' }
 ]
 
 function rulePort(row) {
@@ -347,7 +348,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onRemove: () => removeNote(node.id) } }
     const workflow = workflows.find(row => row.workflowId === node.id)
     const definition = definitions?.find(row => String(row.WORKFLOW_ID) === node.id)
-    const input = { port: 'input', color: '#6b7b90' }
+    const input = { port: 'input', color: connector.color }
     const reference = referenceIds.has(node.id)
     const plans = plansByWorkflow.get(node.id) || []
     const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
@@ -364,7 +365,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         onOpenPlan: reference ? undefined : planId => { setSelectedPlan(planId); onInspect?.(node.id, planId) },
         dependencyEditor: true, parentCount: rules.filter(row => row.workflowId === node.id).length,
         jobCount: rows.filter(row => row.jobId && row.workflowId === node.id).length,
-        inputs: [input], outputs: outcomePorts, isRelationshipRelated: true, isRelationshipFocus: !reference && Boolean(node.selected), reference, disabled: disabled || reference } }
+        inputs: [input], outputs: [connector], isRelationshipRelated: true, isRelationshipFocus: !reference && Boolean(node.selected), reference, disabled: disabled || reference } }
   })
   const edges = rules.map(row => {
     const port = rulePort(row), color = port.lineColor || port.color
@@ -372,7 +373,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
     const visible = visibleIds.has(row.parentId) && visibleIds.has(row.workflowId) && (matches.has(row.parentId) || matches.has(row.workflowId))
     const plans = reference ? [] : connectionPlans(plansByWorkflow.get(row.parentId) || [], plansByWorkflow.get(row.workflowId) || [])
     const faded = highlightedPlan && !plans.some(plan => plan.cascadeId === highlightedPlan)
-    return { id: row.id, source: row.parentId, target: row.workflowId, sourceHandle: `out-${port.port}`, targetHandle: 'in-input',
+    return { id: row.id, source: row.parentId, target: row.workflowId, sourceHandle: 'out-output', targetHandle: 'in-input',
       hidden: !visible, type: 'straight', zIndex: 10, selectable: !reference, focusable: !reference,
       data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
       ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
@@ -381,19 +382,17 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
   })
   function connect(connection) {
     if (disabled || !members.has(connection.source) || !members.has(connection.target)) return
-    const port = outcomePorts.find(port => `out-${port.port}` === connection.sourceHandle)
-    if (!port) return
+    if (connection.sourceHandle !== 'out-output') return
     const issue = workflowParentIssue(rows, connection.target, connection.source)
     if (issue) { setNotice(issue); return }
     const child = workflows.find(row => row.id === connection.target)
     setNotice('')
-    onAdd(child, connection.source, port.rules)
+    onAdd(child, connection.source)
   }
   function startConnection(_event, { nodeId, handleId }) {
     setNotice('')
     if (!members.has(nodeId)) return
-    const port = outcomePorts.find(port => `out-${port.port}` === handleId)
-    setConnectionSource(port ? { nodeId, port } : null)
+    setConnectionSource(handleId === 'out-output' ? { nodeId } : null)
   }
   function endConnection(event, state) {
     setConnectionSource(null)
@@ -441,7 +440,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         {selectedPlan && <button type="button" className="dependency-plan-reset" onClick={() => { setSelectedPlan(null); setPreviewPlan(null) }}>Show all plans</button>}
       </div>
     </section>}
-    <div className="visually-hidden" role="status" aria-live="polite">{connectionSource ? `Connect ${connectionSource.port.label.toLowerCase()} from ${workflows.find(row => row.id === connectionSource.nodeId)?.name} to a child.` : ''}</div>
+    <div className="visually-hidden" role="status" aria-live="polite">{connectionSource ? `Connect from ${workflows.find(row => row.id === connectionSource.nodeId)?.name} to a child.` : ''}</div>
     {noteDialog && <NoteDialog note={noteDialog.note} onClose={() => setNoteDialog(null)} onSave={values => {
       if (noteDialog.note) setNodes(current => current.map(node => node.id === noteDialog.note.id ? { ...node, data: { ...node.data, ...values } } : node))
       else addNote(values)
@@ -499,8 +498,8 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
         }}
         onConnect={connect} onConnectStart={startConnection} onConnectEnd={endConnection}
         onClickConnectStart={startConnection} onClickConnectEnd={() => setConnectionSource(null)}
-        isValidConnection={connection => !disabled && members.has(connection.source) && members.has(connection.target) && outcomePorts.some(port => `out-${port.port}` === connection.sourceHandle) && !workflowParentIssue(rows, connection.target, connection.source)}
-        connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connectionSource?.port.lineColor || connectionSource?.port.color || '#9a9ca5', strokeWidth: 4 }}
+        isValidConnection={connection => !disabled && members.has(connection.source) && members.has(connection.target) && connection.sourceHandle === 'out-output' && !workflowParentIssue(rows, connection.target, connection.source)}
+        connectionLineType={ConnectionLineType.Straight} connectionLineStyle={{ stroke: connector.color, strokeWidth: 4 }}
         onEdgeClick={(_event, edge) => { if (!disabled && !edge.data.reference) onEdit(rules.find(row => row.id === edge.id)) }}
         onEdgeContextMenu={(event, edge) => { if (edge.data.reference) { event.preventDefault(); event.stopPropagation() } }}
         nodesConnectable={!disabled} autoPanOnConnect={false} edgesReconnectable={false} multiSelectionKeyCode={null} selectionKeyCode={null} deleteKeyCode={null} autoPanOnNodeDrag={false} panOnDrag={[0, 1, 2]}

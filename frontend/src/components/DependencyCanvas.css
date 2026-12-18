@@ -59,9 +59,8 @@
 .dependency-canvas-notices { position: absolute; bottom: 12px; left: 52px; z-index: 20; display: grid; gap: 8px; max-width: min(520px, calc(100% - 104px)); max-height: 30%; overflow-y: auto; pointer-events: none; }
 .dependency-canvas-notices > * { margin: 0; pointer-events: auto; }
 .dependency-canvas-notices:empty { display: none; }
-.dependency-canvas .dependency-port { width: 10px !important; height: 10px !important; border: 2px solid var(--dependency-canvas-bg) !important; box-shadow: 0 0 0 1px #49546a; }
+.dependency-canvas .dependency-port { width: 18px !important; height: 18px !important; border: 2px solid var(--dependency-canvas-bg) !important; box-shadow: 0 0 0 1px #a6bdd8; }
 .dependency-canvas .dependency-port::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
-.dependency-canvas .dependency-port-input { width: 12px !important; height: 12px !important; }
 .dependency-canvas .dependency-port:hover, .dependency-canvas .dependency-port:focus-visible { outline: 2px solid var(--dependency-accent); outline-offset: 3px; }
 .dependency-canvas .dependency-port.connectingto.valid { outline: 3px solid #6abe9e; outline-offset: 4px; }
 .dependency-canvas .dependency-port.connectingto:not(.valid) { outline: 3px solid #cd5362; outline-offset: 4px; }

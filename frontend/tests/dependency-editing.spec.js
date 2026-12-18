@@ -40,7 +40,7 @@ async function setup(page) {
 
 async function addParent(page, parentId, childId = 'wf3', childName = 'Child') {
   await page.locator('.dependency-canvas').scrollIntoViewIfNeeded()
-  await page.locator(`.dependency-canvas .react-flow__node[data-id="${parentId}"] [data-handleid="out-success"]`).focus()
+  await page.locator(`.dependency-canvas .react-flow__node[data-id="${parentId}"] [data-handleid="out-output"]`).focus()
   await page.keyboard.press('Enter')
   await page.locator(`.dependency-canvas .react-flow__node[data-id="${childId}"] [data-handleid="in-input"]`).focus()
   await page.keyboard.press('Enter')
@@ -109,7 +109,7 @@ test('cancel and discard restore saved rules; failed saves retain the draft and 
   dialog = await addParent(page, 'wf1')
   await confirmConnection(page)
   await page.getByRole('button', { name: 'Fit View', exact: true }).click()
-  const source = page.locator('.react-flow__node[data-id="wf3"] [data-handleid="out-success"]')
+  const source = page.locator('.react-flow__node[data-id="wf3"] [data-handleid="out-output"]')
   const target = page.locator('.react-flow__node[data-id="wf1"] [data-handleid="in-input"]')
   // Fit View updates the camera. Wait for its
   // render frames before collecting coordinates for the pointer gesture.
