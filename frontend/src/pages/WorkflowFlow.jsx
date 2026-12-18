@@ -182,7 +182,7 @@ export default function WorkflowFlow({ onNavigate }) {
   }, [source, graph, live.data?.configurationRevision])
   useEffect(() => { if (!live.refreshing) setSubmittingWorkflow('') }, [live.data, live.refreshing])
   const liveRows = useMemo(() => new Map((live.data?.rows || []).map(row => [String(row.WORKFLOW_ID), applySubmission(row, live.data.submissions)])), [live.data])
-  const liveUnavailable = live.error ? 'Live status is unavailable. Waiting for reconnection.'
+  const liveUnavailable = live.unavailable ? 'Live status is unavailable. Waiting for reconnection.'
     : !live.data || live.loading ? 'Loading live status…'
       : !live.data.runsEnabled ? 'Workflow execution is disabled.'
         : source === 'POSTGRES' && live.data.worker?.state === 'UNAVAILABLE' ? 'Execution worker is unavailable.'
@@ -277,7 +277,7 @@ export default function WorkflowFlow({ onNavigate }) {
     {loading && !graph && <LoadingState>Loading workflow DAG…</LoadingState>}
     {graph && <>
       <div className="workflow-flow-live" role="status">
-        <span className={live.error || live.loading ? 'unavailable' : 'connected'}>{live.error ? 'Reconnecting…' : live.loading ? 'Connecting…' : '● Live'}</span>
+        <span className={live.unavailable || live.loading ? 'unavailable' : 'connected'}>{live.unavailable ? 'Reconnecting…' : live.loading ? 'Connecting…' : '● Live'}</span>
         <span>{source === 'POSTGRES' ? 'PostgreSQL · refreshes every 2 seconds' : 'Shared monitor status feed'}{live.data?.worker && ` · Worker ${live.data.worker.state.toLowerCase()}`}</span>
         {live.data?.generatedAt && <span>Updated {new Date(live.data.generatedAt).toLocaleTimeString()}</span>}
       </div>

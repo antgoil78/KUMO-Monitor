@@ -1315,7 +1315,15 @@ test('unavailable status and nonrecoverable workflows explain disabled direct ac
   const state = await actionFixture(page)
   await expect((await workflowMenu(page)).getByRole('button', { name: 'Recover this workflow', exact: true })).toHaveAttribute('title', /No recoverable execution/)
   await page.keyboard.press('Escape')
+  await page.clock.install({ time: new Date('2026-12-18T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-12-18T12:00:01Z'))
   state.rejectMonitor = true
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const requests = state.monitorRequests
+    await page.clock.runFor(attempt ? 3000 : 2000)
+    await expect.poll(() => state.monitorRequests).toBe(requests + 1)
+    if (attempt < 5) await expect(page.getByRole('alert')).toHaveCount(0)
+  }
   await expect(page.getByRole('alert')).toContainText('Live run status could not be refreshed')
   const menu = await workflowMenu(page)
   for (const label of ['Run only this workflow', 'Run with downstream dependencies', 'Recover this workflow', 'Disable workflow']) {
@@ -2558,3 +2566,34 @@ test('an interrupted SPCS connection retries five times before showing a retaine
   expect(state.layoutSubmissions).toEqual([])
   expect(state.errors).toEqual([])
 })
+
+for (const source of ['POSTGRES', 'SNOWFLAKE']) {
+  test(`run status recovers silently from an SPCS 503 and resets its retry budget in ${source}`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-18T12:00:00Z') })
+    const state = await setup(page, source, initialRows, null, { monitorRows: [{ WORKFLOW_ID: 'child', source,
+      run: { status: 'RUNNING' }, lastResult: { status: 'FAILED' }, jobs: [], requests: [], planning: { status: 'RUNNING' } }] })
+    await expect(node(page, 'child').getByRole('img', { name: 'Running', exact: true })).toBeVisible()
+    await page.clock.pauseAt(new Date('2026-12-18T12:00:05Z'))
+    const before = await canvasState(page)
+    const path = source === 'POSTGRES' ? '/api/orchestration/task-engine/monitor' : '/api/orchestration/monitor'
+    let unavailable = true, failures = 0
+    await page.route(`**${path}`, async route => {
+      if (!unavailable) return route.fallback()
+      failures++
+      return route.fulfill({ status: 503, contentType: 'text/plain', body: 'upstream connect error or disconnect/reset before headers. reset reason: connection termination' })
+    })
+    for (let outage = 1; outage <= 2; outage++) {
+      unavailable = true
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('kumo:realtime', { detail: { type: 'connected' } })))
+      await expect.poll(() => failures).toBe(outage)
+      const reads = state.monitorRequests
+      unavailable = false
+      await page.clock.runFor(3100)
+      await expect.poll(() => state.monitorRequests).toBe(reads + 1)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      expect(await canvasState(page)).toEqual(before)
+    }
+    expect(state.submissions).toEqual([]); expect(state.layoutSubmissions).toEqual([])
+    expect(state.errors).toEqual([])
+  })
+}

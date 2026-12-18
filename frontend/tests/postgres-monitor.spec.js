@@ -618,7 +618,11 @@ test('disabled and conflicting job-only controls show why execution is unavailab
 test('a background tab loads configuration without occupying a realtime connection', async ({ page }) => {
   const state = await setup(page, { hidden: true })
   expect(await page.evaluate(() => window.__eventStreams.length)).toBe(0)
+  const reads = state.requests.filter(path => path === prefix + '/monitor').length
+  await page.clock.runFor(12000)
+  expect(state.requests.filter(path => path === prefix + '/monitor')).toHaveLength(reads)
   await page.evaluate(() => { window.__testVisibility = 'visible'; document.dispatchEvent(new Event('visibilitychange')) })
+  await expect.poll(() => state.requests.filter(path => path === prefix + '/monitor').length).toBe(reads + 1)
   await expect.poll(() => page.evaluate(() => window.__eventStreams.filter(stream => !stream.closed).length)).toBe(1)
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   expect(await page.evaluate(() => window.__eventStreams.length)).toBe(1)
@@ -1048,7 +1052,7 @@ test('timeline reads PostgreSQL history and unavailable status retains the previ
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   state.fail = true
   await page.getByRole('button', { name: 'Refresh', exact: false }).first().click()
-  await expect(page.getByRole('alert')).toContainText('PostgreSQL status unavailable')
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByRole('table')).toContainText('WF1')
   await expect(page.getByLabel('Configuration source', { exact: true })).toHaveValue('POSTGRES')
   pgOnly(state)
