@@ -88,7 +88,7 @@ export default function OrchestrationDependencies({ onNavigate, workflowName = '
   const workflows = useMemo(() => rows.filter(row => !row.jobId), [rows])
   function actionReasons(workflow) {
     return dependencyActions({ workflow, source, runsEnabled: live.data?.runsEnabled, busy: loading || saving || acting || Boolean(dialog),
-      rulesDirty, unavailable: live.loading || Boolean(live.error), revision, monitorRevision: live.data?.configurationRevision })
+      rulesDirty, unavailable: live.loading || live.unavailable, revision, monitorRevision: live.data?.configurationRevision })
   }
   async function act(workflowId, action) {
     if (actionPending.current) return

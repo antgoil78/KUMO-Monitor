@@ -198,10 +198,10 @@ test('live connection loss blocks starts including an open dialog and recovers a
   await expect(submit).toBeEnabled()
   state.rejectMonitor = true
   await tick(page)
-  await expect(page.getByRole('alert')).toContainText('Database disconnected')
   await expect(submit).toBeDisabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
   state.rejectMonitor = false
-  await tick(page)
+  await page.clock.runFor(3100)
   await expect(submit).toBeEnabled()
   await page.getByRole('button', { name: 'Close dialog' }).click()
   state.worker = 'UNAVAILABLE'
