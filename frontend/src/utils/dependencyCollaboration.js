@@ -32,8 +32,12 @@ export function documentRows(document, catalog, ruleIds = new Map()) {
     const existing = catalog.rows.filter(item => !item.jobId && item.workflowId === row.workflowId)
     for (const [i, rule] of (document.workflows[row.workflowId] || []).entries()) {
       const key = `${row.workflowId}:${rule.parentId}`
-      const id = i === 0 ? row.workflowId : existing.find(item => item.parentId === rule.parentId && item.id !== row.workflowId)?.id || ruleIds.get(key) || globalThis.crypto.randomUUID()
-      ruleIds.set(key, id); rows.push({ ...row, ...rule, id })
+      const previousId = existing.find(item => item.parentId === rule.parentId && item.id !== row.workflowId)?.id || ruleIds.get(key)
+      // Adding a parent can move the old primary rule into a secondary slot.
+      // The workflow ID stays reserved for the first rule, never both rules.
+      const id = i === 0 ? row.workflowId : previousId && previousId !== row.workflowId ? previousId : globalThis.crypto.randomUUID()
+      if (i > 0) ruleIds.set(key, id)
+      rows.push({ ...row, ...rule, id })
     }
   }
   return dependencyRequestRows(rows)

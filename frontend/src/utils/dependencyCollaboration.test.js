@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DependencySession, dependencyDocument, documentRows, changes, applyChanges, same } from './dependencyCollaboration.js'
+import { addWorkflowParent, removeWorkflowParent, validateConfiguration } from './orchestrationDependencies.js'
 
 const row = id => ({ id, workflowId: id, name: id, jobId: null, parentId: null, trigger: null, success: null, warning: null, error: null, sql: '', allow: true, parentMustBeNewer: false, issue: '' })
 const point = (x, y = 0) => ({ x, y })
@@ -246,6 +247,27 @@ test('new parent connections use stable UUIDs accepted by the existing save API'
   assert.match(id, /^[0-9a-f-]{36}$/)
   assert.equal(editor.snapshot().rows.find(item => item.workflowId === 'c' && item.parentId === 'b').id, id)
   await editor.flush(); assert.equal(editor.snapshot().dirty, false)
+})
+test('adding an earlier-sorting parent keeps connection IDs unique when the original primary rule moves', async () => {
+  const { editor, server } = fixture()
+  server.catalog.rows[1] = { ...row('b'), parentId: 'c', trigger: 'DEP' }
+  const job = { ...row('assignment'), workflowId: 'b', jobId: 'job', parentId: 'b', trigger: 'DEP' }
+  server.catalog.rows.push(job)
+  await editor.refresh()
+  editor.setRows(rows => addWorkflowParent(rows, 'b', { parentId: 'a', trigger: 'DEP' }))
+  const added = editor.snapshot().rows
+  assert.equal(new Set(added.map(row => row.id)).size, added.length)
+  assert.deepEqual(validateConfiguration(added), [])
+  const originalId = added.find(row => row.workflowId === 'b' && row.parentId === 'c').id
+  assert.notEqual(originalId, 'b')
+  await editor.flush(); await editor.refresh()
+  assert.equal(editor.snapshot().rows.find(row => row.workflowId === 'b' && row.parentId === 'c').id, originalId)
+  editor.setRows(rows => removeWorkflowParent(rows, 'b'))
+  assert.deepEqual(validateConfiguration(editor.snapshot().rows), [])
+  await editor.flush()
+  assert.deepEqual(server.catalog.rows.filter(row => row.workflowId === 'b' && !row.jobId).map(row => row.parentId), ['c'])
+  assert.deepEqual(server.catalog.rows.find(row => row.jobId), job)
+  assert.deepEqual(server.writes, ['rules', 'rules'])
 })
 test('notes save on an empty canvas without trying to save an empty workflow catalog', async () => {
   const { editor, server } = fixture()

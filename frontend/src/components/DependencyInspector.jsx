@@ -3,7 +3,7 @@ import { dagExecution, dagTone } from '../utils/workflowDag.js'
 import DependencyExecutionPlans from './DependencyExecutionPlans.jsx'
 import DependencyExecutionLog from './DependencyExecutionLog.jsx'
 import StatusBadge from './StatusBadge.jsx'
-import { planRequests, requestStatus } from '../utils/monitorActivity.js'
+import { taskPlanEntries, requestStatus } from '../utils/monitorActivity.js'
 import { dependencyWorkflowStatus } from '../utils/dependencyWorkflow.js'
 import { combinedExecutionTitle } from '../utils/dependencyPlans.js'
 
@@ -13,7 +13,7 @@ function Properties({ values }) {
 }
 function RunStatus({ live, job }) {
   if (!live || (job && !job.run && !job.lastResult)) return <span className="dependency-detail-status">Status unavailable</span>
-  const execution = dagExecution(live, job)
+  const execution = dagExecution(job ? { ...live, planning: { status: 'NO PLAN' } } : live, job)
   const status = job ? { tone: dagTone(execution), label: ['NO PLAN', 'UNAVAILABLE'].includes(execution.state) ? execution.result : execution.state } : dependencyWorkflowStatus(live)
   return <span className={`dependency-detail-status is-${status.tone}`}><i aria-hidden="true" />{status.label}</span>
 }
@@ -39,7 +39,7 @@ export default function DependencyInspector({ workflowId, rows, definitions, job
   const assigned = rows.filter(row => row.jobId && row.workflowId === workflowId)
     .map(row => ({ row, definition: jobs?.find(job => String(job.JOB_ID) === String(row.jobId)), live: live?.jobs?.find(job => String(job.JOB_ID) === String(row.jobId)) }))
   const tasks = assigned.flatMap(item => {
-    const requests = source === 'POSTGRES' && live ? planRequests(live, { JOB_ID: String(item.row.jobId) }) : []
+    const requests = source === 'POSTGRES' && live ? taskPlanEntries(live, item.live || { JOB_ID: String(item.row.jobId) }) : []
     return (requests.length ? requests : [null]).map((request, index) => ({ ...item, request,
       key: `${item.row.id}:${request?.cascadeId || 'none'}:${request?.requestRunId || request?.runId || request?.requestId || index}` }))
   })

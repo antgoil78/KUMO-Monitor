@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { directWaits, overlapWaits, matchesActivity, planRequests, requestProgress, requestStatus } from './monitorActivity.js'
+import { directWaits, overlapWaits, matchesActivity, planRequests, requestProgress, requestStatus, taskPlanEntries } from './monitorActivity.js'
 
 test('completed workflow entries stay only while their plan is active', () => {
   const workflow = { requests: [{ runId: 'one', status: 'SUCCESS', planStatus: 'RUNNING' }, { runId: 'two', status: 'FAILED', planStatus: 'FAILED' }] }
@@ -51,4 +51,20 @@ test('dependency statuses remain distinct by plan and rule rejection uses one ba
   const parent = { name: 'WF8', nodeKey: 'wf8', relationship: 'PARENT', cascadeId: 'one', status: 'SUCCESS' }
   const parents = directWaits({ waitingFor: [parent, { ...parent, status: 'STALE_PARENT' }, { ...parent, cascadeId: 'two', status: 'RUNNING' }] })
   assert.deepEqual(parents.map(item => [item.cascadeId, [...item.statuses]]), [['one', ['STALE']], ['two', ['RUNNING']]])
+})
+
+test('Tasks retains the latest saved job outcome and request when the whole plan finishes', () => {
+  const saved = { jobId: 'job', status: 'SKIPPED', runId: 'child-node', executionId: 'saved-job', cascadeId: 'plan' }
+  const run = { status: 'BLOCKED', runId: 'child-node', cascadeId: 'plan', requestedAt: '2026-12-18T10:00:00Z', jobs: [saved] }
+  const workflow = { run, requests: [{ ...run, planStatus: 'RUNNING' }] }
+  const job = { JOB_ID: 'job', run: { status: 'SUCCESS' }, lastResult: { status: 'SUCCESS' } }
+  assert.equal(taskPlanEntries(workflow, job)[0].status, 'SKIPPED')
+  workflow.requests = []
+  assert.deepEqual(taskPlanEntries(workflow, job), [{ ...run, ...saved, requestRunId: 'child-node' }])
+  assert.equal(job.run.status, 'SUCCESS')
+  assert.deepEqual(taskPlanEntries(workflow, { JOB_ID: 'other' }), [])
+  const standalone = { ...job, run: { mode: 'JOB_ONLY', requestedAt: '2026-12-18T11:00:00Z' } }
+  assert.deepEqual(taskPlanEntries(workflow, standalone), [])
+  standalone.run.requestedAt = '2026-12-18T09:00:00Z'
+  assert.equal(taskPlanEntries(workflow, standalone)[0].status, 'SKIPPED')
 })

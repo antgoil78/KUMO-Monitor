@@ -45,10 +45,10 @@ export default function DependencyWorkflowNode({ data }) {
         {kinds.map(kind => kind === 'WORKFLOW' ? <span className="dependency-workflow-symbol" key={kind} role="img" aria-label="Workflow"><WorkflowSymbol /></span>
           : <img className="dependency-workflow-symbol" key={kind} src={`/brand/${kind === 'DBT' ? 'dbt' : 'snowflake'}.svg`} alt={kind === 'DBT' ? 'DBT' : 'Snowflake'} draggable="false" />)}
       </div>
-      {data.outputs.map((output, index) => <Handle key={output.port} id={`out-${output.port}`} type="source" position={Position.Right}
-        className={`workflow-flow-handle visible dependency-port dependency-port-${output.port}`} style={{ top: `${25 + index * 25}%`, background: output.color }}
+      {data.outputs.map(output => <Handle key={output.port} id={`out-${output.port}`} type="source" position={Position.Right}
+        className={`workflow-flow-handle visible dependency-port dependency-port-${output.port}`} style={{ top: '50%', background: output.color }}
         isConnectable={!data.disabled} isConnectableStart={!data.disabled} isConnectableEnd={false}
-        title={`${output.label} output for ${data.label}`} aria-label={`${output.label} output for ${data.label}`}
+        title={`Dependency output for ${data.label}`} aria-label={`Dependency output for ${data.label}`}
         role={data.reference ? undefined : 'button'} aria-hidden={data.reference || undefined} tabIndex={data.disabled ? -1 : 0} onKeyDown={keyboardConnect} />)}
       {!data.reference && <RunIndicator status={data.status} />}
     </div>

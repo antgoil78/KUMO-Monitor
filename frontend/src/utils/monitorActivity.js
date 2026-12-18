@@ -34,6 +34,19 @@ export function planRequests(workflow, job) {
   })
 }
 
+export function taskPlanEntries(workflow, job) {
+  const active = planRequests(workflow, job)
+  if (active.length) return active
+  const request = workflow.run
+  const saved = request?.jobs?.find(entry => entry.jobId === job.JOB_ID)
+  // The job's outcome belongs to its request, even when its workflow was
+  // blocked. Completing the plan must not replace SKIPPED with BLOCKED.
+  if (!saved) return []
+  const requestedAt = run => Date.parse(run.requestedAt || run.start || run.end)
+  if (job.run?.mode === 'JOB_ONLY' && requestedAt(job.run) > requestedAt(request)) return []
+  return [{ ...request, ...saved, requestRunId: request.runId }]
+}
+
 export function matchesActivity(workflow, status) {
   const requests = planRequests(workflow)
   return !status || (status === 'NO PLAN' ? !requests.length : requests.some(request => requestStatus(request) === status))

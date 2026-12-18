@@ -87,9 +87,9 @@ async function setup(page, source = 'SNOWFLAKE', rows = initialRows, shared = nu
   return state
 }
 
-async function connect(page, child, parent, outcome = 'success', toCard = false) {
+async function connect(page, child, parent, toCard = false) {
   await page.locator('.dependency-canvas').scrollIntoViewIfNeeded()
-  const output = node(page, parent).locator(`[data-handleid="out-${outcome}"]`)
+  const output = node(page, parent).locator('[data-handleid="out-output"]')
   const input = node(page, child).locator(toCard ? '.workflow-flow-group-icon' : '[data-handleid="in-input"]')
   await output.click({ trial: true })
   const from = await output.boundingBox()
@@ -546,7 +546,7 @@ test('Notes stay behind workflows and lines, survive rule changes, and cannot be
   await saveChanges(page)
   const note = page.locator('.react-flow__node-note')
   const before = await noteShape(note)
-  await connect(page, 'child', 'a', 'success', true)
+  await connect(page, 'child', 'a', true)
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
   expect(await noteShape(note)).toEqual(before)
   expect(await note.evaluate(element => +element.style.zIndex)).toBeLessThan(await node(page, 'a').evaluate(element => +element.style.zIndex))
@@ -568,7 +568,7 @@ test('Notes stay behind workflows and lines, survive rule changes, and cannot be
   await page.keyboard.press('ArrowRight')
   expect(await noteShape(note)).toEqual(snapshot)
   await page.keyboard.press('Escape')
-  const from = await node(page, 'a').locator('[data-handleid="out-success"]').boundingBox()
+  const from = await node(page, 'a').locator('[data-handleid="out-output"]').boundingBox()
   const box = await note.boundingBox()
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
   await page.mouse.down()
@@ -805,7 +805,7 @@ test('history opens above the full-height canvas without changing its layout or 
 })
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
-  test(`dragging an outcome line opens rules and saves a shared draft to ${source}`, async ({ page }) => {
+  test(`dragging a connection opens rules and saves a shared draft to ${source}`, async ({ page }) => {
     const state = await setup(page, source)
     const canvas = await page.locator('.dependency-canvas').boundingBox()
     await page.mouse.move(canvas.x + 30, canvas.y + 50)
@@ -813,7 +813,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await page.mouse.move(canvas.x + 90, canvas.y + 25, { steps: 6 })
     await page.mouse.up()
     const before = await canvasState(page)
-    await connect(page, 'child', 'a', 'success', source === 'POSTGRES')
+    await connect(page, 'child', 'a', source === 'POSTGRES')
     const dialog = page.getByRole('dialog', { name: 'Add connection · Child', exact: true })
     await expect(dialog.getByLabel('Parent workflow', { exact: true })).toHaveCount(0)
     await expect(dialog.getByLabel('Trigger', { exact: true })).toHaveCount(0)
@@ -967,15 +967,26 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     ['unconditional', { success: null, warning: null, error: null }, 'rgb(154, 156, 165)'],
     ['failure', { success: false, warning: false, error: true }, 'rgb(205, 83, 98)']
   ]) {
-    test(`${outcome} port prefills and saves its outcome rules to ${source}`, async ({ page }) => {
-      const state = await setup(page, source)
-      await expect(node(page, 'a').locator('.source')).toHaveCount(3)
-      await expect(node(page, 'a').getByRole('button', { name: 'Success output for Parent A', exact: true })).toHaveCSS('background-color', 'rgb(106, 190, 158)')
-      await expect(node(page, 'a').locator(`[data-handleid="out-${outcome}"]`)).toHaveCSS('background-color', color)
+    test(`one centred output dot opens rules and saves ${outcome} conditions to ${source}`, async ({ page }) => {
+      const state = await setup(page, source, initialRows, null, { monitorRows: [{ WORKFLOW_ID: 'a', source,
+        run: { status: 'FAILED' }, lastResult: { status: 'FAILED' }, planning: { status: 'NO PLAN' } }] })
+      await expect(node(page, 'a').locator('.source')).toHaveCount(1)
+      const output = node(page, 'a').getByRole('button', { name: 'Dependency output for Parent A', exact: true })
+      await expect(output).toHaveCSS('background-color', 'rgb(166, 189, 216)')
+      await expect(output).toHaveCSS('width', '18px')
+      await expect(output).toHaveCSS('height', '18px')
+      const dot = await output.boundingBox()
+      const badge = await node(page, 'a').getByRole('img', { name: 'Failed run', exact: true }).boundingBox()
+      expect(dot.y + dot.height).toBeLessThan(badge.y)
+      expect(await output.evaluate(element => {
+        const box = element.getBoundingClientRect()
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element
+      })).toBe(true)
       const before = await canvasState(page)
-      await connect(page, 'child', 'a', outcome)
+      await connect(page, 'child', 'a')
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByRole('combobox', { name: 'Child condition' })).toHaveValue(outcome === 'failure' ? 'OnError' : 'Unconditional')
+      await expect(dialog.getByRole('combobox', { name: 'Child condition' })).toHaveValue('OnSuccess')
+      await dialog.getByRole('combobox', { name: 'Child condition' }).selectOption(outcome === 'failure' ? 'OnError' : 'Unconditional')
       expect(await canvasState(page)).toEqual(before)
       await dialog.getByRole('button', { name: 'Add connection', exact: true }).click()
       await expect.poll(() => canvasState(page)).toEqual(before)
@@ -1019,7 +1030,7 @@ test('moving an object over another object does not create a dependency', async 
 })
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
-  test(`all five conditions save from the dialog and use the matching canvas dot in ${source}`, async ({ page }) => {
+  test(`all five conditions save from the dialog and share the centred canvas dot in ${source}`, async ({ page }) => {
     const state = await setup(page, source, initialRows.map(row => row.id === 'child' ? {
       ...row, parentId: 'a', trigger: 'DEP', success: null, warning: true, error: false, parentMustBeNewer: true
     } : row))
@@ -1029,12 +1040,12 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     await expect(select).toHaveValue('OnSuccessOrWarning')
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
     await saveChanges(page)
-    for (const [value, flags, port] of [
-      ['OnSuccess', { success: true, warning: false, error: false }, 'success'],
-      ['OnSuccessOrWarning', { success: true, warning: true, error: false }, 'success'],
-      ['OnError', { success: false, warning: false, error: true }, 'failure'],
-      ['OnErrorOrWarning', { success: false, warning: true, error: true }, 'failure'],
-      ['Unconditional', { success: null, warning: null, error: null }, 'unconditional']
+    for (const [value, flags] of [
+      ['OnSuccess', { success: true, warning: false, error: false }],
+      ['OnSuccessOrWarning', { success: true, warning: true, error: false }],
+      ['OnError', { success: false, warning: false, error: true }],
+      ['OnErrorOrWarning', { success: false, warning: true, error: true }],
+      ['Unconditional', { success: null, warning: null, error: null }]
     ]) {
       await editConnection(page)
       await select.selectOption(value)
@@ -1052,7 +1063,7 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
         const start = path.getPointAtLength(0)
         return new DOMPoint(start.x, start.y).matrixTransform(path.getScreenCTM()).y
       })
-      const output = await node(page, 'a').locator(`[data-handleid="out-${port}"]`).boundingBox()
+      const output = await node(page, 'a').locator('[data-handleid="out-output"]').boundingBox()
       expect(startY).toBeCloseTo(output.y + output.height / 2, 0)
 
     }
@@ -1094,6 +1105,30 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
   })
 }
 
+test('adding a parent before the original parent keeps identities unique and removing it preserves the original connection', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES', initialRows.map(row => row.id === 'child' ? {
+    ...row, parentId: 'b', trigger: 'DEP', success: true, warning: false, error: false
+  } : row))
+  await connect(page, 'child', 'a')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
+  await expect.poll(() => state.submissions.length).toBe(1)
+  await saveChanges(page)
+  const submitted = state.submissions[0].rows
+  expect(new Set(submitted.map(row => row.id)).size).toBe(submitted.length)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await editConnection(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove connection', exact: true }).click()
+  await expect.poll(() => state.submissions.length).toBe(2)
+  await saveChanges(page)
+  expect(state.submissions[1].rows.filter(row => row.workflowId === 'child' && !row.jobId).map(row => row.parentId)).toEqual(['b'])
+  expect(state.submissions[1].rows.filter(row => row.jobId)).toEqual(state.submissions[0].rows.filter(row => row.jobId))
+  await page.reload()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+  await expect(page.locator('.react-flow__edge')).toHaveAttribute('aria-label', /Parent B → Child/)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(state.errors).toEqual([])
+})
+
 test('editing freshness preserves an existing custom outcome combination until a named condition is selected', async ({ page }) => {
   const flags = { success: true, warning: false, error: true }
   const state = await setup(page, 'SNOWFLAKE', initialRows.map(row => row.id === 'child' ? {
@@ -1123,13 +1158,13 @@ test('keyboard connection and cancelled or rejected lines preserve the draft and
   await connect(page, 'a', 'a')
   await expect(page.locator('.dependency-canvas-feedback')).toContainText('own parent')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  const output = node(page, 'a').getByRole('button', { name: 'Success output for Parent A', exact: true })
+  const output = node(page, 'a').getByRole('button', { name: 'Dependency output for Parent A', exact: true })
   const from = await output.boundingBox()
   const canvas = await page.locator('.dependency-canvas').boundingBox()
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
   await page.mouse.down()
   await page.mouse.move(canvas.x + 50, canvas.y + 50, { steps: 12 })
-  await expect(page.locator('.react-flow__connection-path')).toHaveCSS('stroke', 'rgb(106, 190, 158)')
+  await expect(page.locator('.react-flow__connection-path')).toHaveCSS('stroke', 'rgb(166, 189, 216)')
   await page.mouse.up()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.react-flow__edge')).toHaveCount(0)
@@ -1641,7 +1676,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await edge.dispatchEvent('click')
     await edge.dispatchEvent('keydown', { key: 'Enter' })
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await connect(page, 'down', 'child', 'failure', true)
+    await connect(page, 'down', 'child', true)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await moveWorkflow(page, 'child', 20, 20)
     await saveChanges(page)
@@ -1653,7 +1688,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await addToView(page, ['Parent A'])
     await expect(node(page, 'a')).toHaveClass(/react-flow__node-workflow/)
     expect(await position(node(page, 'a'))).toBe(parentPosition)
-    await expect(node(page, 'a').getByRole('button', { name: 'Success output for Parent A', exact: true })).toBeVisible()
+    await expect(node(page, 'a').getByRole('button', { name: 'Dependency output for Parent A', exact: true })).toBeVisible()
     const editable = await editConnection(page, 'child')
     await expect(editable).toBeVisible()
     await editable.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -1719,7 +1754,7 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
   test(`connector dots can be selected again after background or Escape cancellation in ${source}`, async ({ page }) => {
     const state = await setup(page, source)
     const before = await canvasState(page)
-    const success = node(page, 'a').getByRole('button', { name: 'Success output for Parent A', exact: true })
+    const success = node(page, 'a').getByRole('button', { name: 'Dependency output for Parent A', exact: true })
     const background = page.locator('.dependency-canvas .react-flow__pane')
     await success.click()
     await expect(success).toHaveClass(/clickconnecting/)
@@ -1728,8 +1763,8 @@ for (const source of ['POSTGRES', 'SNOWFLAKE']) {
     await success.click()
     await expect(success).toHaveClass(/clickconnecting/)
     await background.click({ position: { x: 50, y: 50 } })
-    for (const [id, label] of [['a', 'Unconditional'], ['b', 'Error'], ['b', 'Success']]) {
-      const output = node(page, id).getByRole('button', { name: `${label} output for Parent ${id.toUpperCase()}`, exact: true })
+    for (const id of ['a', 'b', 'b']) {
+      const output = node(page, id).getByRole('button', { name: `Dependency output for Parent ${id.toUpperCase()}`, exact: true })
       await output.click()
       await expect(output).toHaveClass(/clickconnecting/)
       await page.keyboard.press('Escape')
@@ -1958,6 +1993,31 @@ async function activeTaskPlansFixture(page) {
   await expect(inspector.locator('.dependency-task-list tbody > tr')).toHaveCount(2)
   return { state, requests, inspector }
 }
+
+test('Tasks keeps a skipped job and its plan after the workflow plan finishes blocked', async ({ page }) => {
+  const state = await executionPlansFixture(page)
+  const skipped = { jobId: 'job', status: 'SKIPPED', runId: 'skipped-request', cascadeId: executionPlanId, planNumber: 20 }
+  const run = { status: 'BLOCKED', runId: 'skipped-request', cascadeId: executionPlanId, planNumber: 20, jobs: [skipped] }
+  state.monitorRows = [{ WORKFLOW_ID: 'child', source: 'POSTGRES', requests: [{ ...run, planStatus: 'RUNNING' }],
+    planning: { status: 'BLOCKED' }, run, lastResult: { status: 'SUCCESS' },
+    jobs: [{ JOB_ID: 'job', run: { status: 'SUCCESS', runId: 'previous-run' }, lastResult: { status: 'SUCCESS' } }] }]
+  await page.clock.runFor(2100)
+  await node(page, 'child').locator('.dependency-workflow-tile').click()
+  const inspector = page.getByRole('region', { name: 'Details for Child', exact: true })
+  const row = inspector.locator('.dependency-task-list tbody > tr')
+  await expect(row.locator('td').nth(3)).toHaveText('↷SKIPPED')
+  state.monitorRows[0].requests = []
+  await page.clock.runFor(2100)
+  await expect(row.locator('td').nth(3)).toHaveText('↷SKIPPED')
+  await expect(row.locator('td').nth(4)).toHaveText('Plan 20')
+  await page.reload()
+  await node(page, 'child').locator('.dependency-workflow-tile').click()
+  await expect(row.locator('td').nth(3)).toHaveText('↷SKIPPED')
+  await row.getByRole('button', { name: `View execution plan ${executionPlanId}`, exact: true }).click()
+  await expect(inspector.locator('.dm-plan-id')).toBeVisible()
+  expect(state.actions).toEqual([])
+  expect(state.errors).toEqual([])
+})
 
 test('Tasks shows one job row per active execution plan with independent statuses and removes finished plans', async ({ page }) => {
   const { state, requests, inspector } = await activeTaskPlansFixture(page)
