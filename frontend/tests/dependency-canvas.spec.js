@@ -1094,6 +1094,30 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
   })
 }
 
+test('adding a parent before the original parent keeps identities unique and removing it preserves the original connection', async ({ page }) => {
+  const state = await setup(page, 'POSTGRES', initialRows.map(row => row.id === 'child' ? {
+    ...row, parentId: 'b', trigger: 'DEP', success: true, warning: false, error: false
+  } : row))
+  await connect(page, 'child', 'a')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click()
+  await expect.poll(() => state.submissions.length).toBe(1)
+  await saveChanges(page)
+  const submitted = state.submissions[0].rows
+  expect(new Set(submitted.map(row => row.id)).size).toBe(submitted.length)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await editConnection(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove connection', exact: true }).click()
+  await expect.poll(() => state.submissions.length).toBe(2)
+  await saveChanges(page)
+  expect(state.submissions[1].rows.filter(row => row.workflowId === 'child' && !row.jobId).map(row => row.parentId)).toEqual(['b'])
+  expect(state.submissions[1].rows.filter(row => row.jobId)).toEqual(state.submissions[0].rows.filter(row => row.jobId))
+  await page.reload()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+  await expect(page.locator('.react-flow__edge')).toHaveAttribute('aria-label', /Parent B → Child/)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(state.errors).toEqual([])
+})
+
 test('editing freshness preserves an existing custom outcome combination until a named condition is selected', async ({ page }) => {
   const flags = { success: true, warning: false, error: true }
   const state = await setup(page, 'SNOWFLAKE', initialRows.map(row => row.id === 'child' ? {
