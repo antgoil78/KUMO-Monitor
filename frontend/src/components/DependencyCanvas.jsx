@@ -377,7 +377,7 @@ export default forwardRef(function DependencyCanvas({ rows, definitions, jobs, l
       data: { reference }, className: reference ? 'dependency-reference-edge' : undefined,
       ariaLabel: `${workflows.find(item => item.id === row.parentId)?.name || 'Unknown parent'} → ${row.name}: ${ruleLabel(row)}. ${reference ? 'External dependency, read-only.' : 'Click to edit.'}`,
       domAttributes: { onKeyDown: event => { if (!disabled && !reference && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEdit(row) } } },
-      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: faded ? 0.12 : reference ? 0.55 : 1, strokeDasharray: reference || !row.allow || !row.parentMustBeNewer ? '6 4' : undefined }, markerEnd: { type: MarkerType.ArrowClosed, color } }
+      style: { stroke: color, strokeWidth: reference ? 3 : 4, opacity: faded ? 0.12 : reference ? 0.55 : 1, strokeDasharray: row.parentMustBeNewer ? '1 9' : undefined, strokeLinecap: 'round' }, markerEnd: { type: MarkerType.ArrowClosed, color } }
   })
   function connect(connection) {
     if (disabled || !members.has(connection.source) || !members.has(connection.target)) return

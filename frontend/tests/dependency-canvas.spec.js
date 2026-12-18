@@ -154,8 +154,8 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
     expect(mixed.height).toBeCloseTo(single.height, 0)
     await expect(node(page, 'a').getByRole('img', { name: 'Running', exact: true })).toBeVisible()
     await expect(node(page, 'a').locator('.dependency-run-spinner')).toHaveCSS('animation-name', 'dependency-run-spin')
-    await expect(node(page, 'b').getByRole('img', { name: 'Successful run', exact: true })).toHaveCSS('background-color', 'rgb(103, 185, 155)')
-    await expect(node(page, 'child').getByRole('img', { name: 'Failed run', exact: true })).toHaveCSS('background-color', 'rgb(204, 83, 98)')
+    await expect(node(page, 'b').getByRole('img', { name: 'Successful run', exact: true })).toHaveCSS('background-color', 'rgb(116, 221, 176)')
+    await expect(node(page, 'child').getByRole('img', { name: 'Failed run', exact: true })).toHaveCSS('background-color', 'rgb(255, 132, 151)')
     await expect(page.locator('.dependency-canvas')).toHaveCSS('background-color', 'rgb(19, 21, 28)')
     await expect(page.locator('.react-flow__background-pattern.lines')).toHaveCount(1)
     await expect(node(page, 'child').locator('.dependency-workflow-name')).toHaveAttribute('title', 'daily_sales_load')
@@ -1065,31 +1065,31 @@ for (const source of ['SNOWFLAKE', 'POSTGRES']) {
 }
 
 for (const source of ['SNOWFLAKE', 'POSTGRES']) {
-  test(`parent freshness switches connection dashes immediately and persists in ${source}`, async ({ page }) => {
+  test(`parent freshness switches dotted and solid connections immediately and persists in ${source}`, async ({ page }) => {
     const state = await setup(page, source, initialRows.map(row => row.id === 'child' ? {
       ...row, parentId: 'a', trigger: 'DEP', success: true, warning: false, error: false, parentMustBeNewer: true
     } : row))
     const edge = page.locator('.react-flow__edge[data-id="child"]')
     const path = edge.locator('.react-flow__edge-path')
-    await expect(path).toHaveCSS('stroke-dasharray', 'none')
+    await expect(path).toHaveCSS('stroke-dasharray', '1px, 9px')
     const before = await canvasState(page)
     await editConnection(page)
     await page.getByRole('dialog').getByRole('checkbox').uncheck()
     await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
-    await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
+    await expect(path).toHaveCSS('stroke-dasharray', 'none')
     await expect(path).toHaveCSS('stroke', 'rgb(106, 190, 158)')
     await expect(edge).toHaveAttribute('aria-label', /Parent freshness not required/)
     expect(await canvasState(page)).toEqual(before)
     await saveChanges(page)
     expect(state.submissions[0].rows.find(row => row.id === 'child').parentMustBeNewer).toBe(false)
     await page.reload()
-    await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
+    await expect(path).toHaveCSS('stroke-dasharray', 'none')
     await editConnection(page)
     await page.getByRole('dialog').getByRole('checkbox').check()
     await page.getByRole('dialog').getByRole('button', { name: 'Apply rules', exact: true }).click()
-    await expect(path).toHaveCSS('stroke-dasharray', 'none')
+    await expect(path).toHaveCSS('stroke-dasharray', '1px, 9px')
     await page.getByRole('button', { name: 'Undo', exact: true }).click()
-    await expect(path).toHaveCSS('stroke-dasharray', '6px, 4px')
+    await expect(path).toHaveCSS('stroke-dasharray', 'none')
     expect(state.errors).toEqual([])
   })
 }
@@ -2257,7 +2257,7 @@ test('colored squares highlight shared workflows without adding connection lines
   await expect(page.locator('.dependency-plan-line')).toHaveCount(0)
   await expect(page.locator('.react-flow__edge-path')).toHaveCount(3)
   await expect(aLine).toHaveCSS('stroke', 'rgb(154, 156, 165)')
-  await expect(aLine).toHaveCSS('stroke-dasharray', '6px, 4px')
+  await expect(aLine).toHaveCSS('stroke-dasharray', 'none')
   const parentAColor = await node(page, 'a').locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)
   const parentBColor = await node(page, 'b').locator('.dependency-plan-swatch').evaluate(element => getComputedStyle(element).backgroundColor)
   expect(parentAColor).not.toEqual(parentBColor)
